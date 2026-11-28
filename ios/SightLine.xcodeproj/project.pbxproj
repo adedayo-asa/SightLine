@@ -19,6 +19,7 @@
 		45D3877BBD59607FAFF4B7F4 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		4646E9CE9CA7E284C3ECD8D3 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		477CF416A7D792688749A948 /* API.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = API.swift; sourceTree = "<group>"; };
+		496626EF0F7924D018887C13 /* SightLine.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = SightLine.xcconfig; sourceTree = "<group>"; };
 		59F77AFE21A5CFB0B219702B /* Speaker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Speaker.swift; sourceTree = "<group>"; };
 		6D031ABD9401BF5F96E1C324 /* SightLine.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = SightLine.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		82213F17E42FE488E51E3EF5 /* PhotoWatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoWatcher.swift; sourceTree = "<group>"; };
@@ -27,9 +28,19 @@
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
+		344D8C6F8E83DB16330A2529 /* ios */ = {
+			isa = PBXGroup;
+			children = (
+				496626EF0F7924D018887C13 /* SightLine.xcconfig */,
+			);
+			name = ios;
+			path = .;
+			sourceTree = "<group>";
+		};
 		A9BF0E8CEC425B7412492EA1 = {
 			isa = PBXGroup;
 			children = (
+				344D8C6F8E83DB16330A2529 /* ios */,
 				DA52E8E71CCFF8133933CC73 /* SightLine */,
 				F1BC7A6EA2C14784101613B8 /* Products */,
 			);
@@ -190,6 +201,7 @@
 		};
 		C004CADFBDAF6441E36C3995 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 496626EF0F7924D018887C13 /* SightLine.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
@@ -276,6 +288,7 @@
 		};
 		C4C6E8B407D4A6B225AE79D6 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 496626EF0F7924D018887C13 /* SightLine.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";

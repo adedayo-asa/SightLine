@@ -26,7 +26,7 @@ npx wrangler login          # once
 npx wrangler deploy
 npx wrangler secret put ANTHROPIC_API_KEY
 npx wrangler secret put ELEVENLABS_API_KEY
-npx wrangler secret put APP_KEY      # must match Config.appKey in the app
+npx wrangler secret put APP_KEY      # must match SIGHTLINE_APP_KEY in ios/Secrets.xcconfig
 npx wrangler tail                    # live logs, including per-request timings and errors
 ```
 
@@ -61,8 +61,11 @@ Behaviour worth knowing:
 
 ```bash
 brew install xcodegen
+echo 'SIGHTLINE_APP_KEY = <same value as the Worker APP_KEY secret>' > ios/Secrets.xcconfig
 cd ios && xcodegen && open SightLine.xcodeproj
 ```
+
+`ios/Secrets.xcconfig` is git-ignored because this repo is public. Without it the app builds, but the backend rejects its requests.
 
 In Xcode: Signing & Capabilities → pick your personal team (change the bundle ID if it's taken) → run on your iPhone. Free-team builds expire after 7 days, so reinstall the night before.
 

@@ -1,0 +1,3 @@
+// Committed build settings. The app key lives in Secrets.xcconfig, which is git-ignored.
+// Create it with:  echo 'SIGHTLINE_APP_KEY = <key>' > ios/Secrets.xcconfig  (same value as the Worker's APP_KEY secret)
+#include? "Secrets.xcconfig"

@@ -55,15 +55,21 @@ Speed matters more than completeness: the user is waiting in silence for your an
 - spoken_response: read aloud in the user's ear. Two short conversational sentences, 30 words or fewer
   in total: what to move first, then the scent. No lists, no emoji, no markdown.
 
-If the photo is too dark, blurry or doesn't show a room, say so briefly in spoken_response and leave
-the lists empty."""
+However messy the space, always name the 3 biggest items and give 2 actions: a very cluttered room
+is exactly when the user needs you most, so never answer that there is simply too much clutter.
+Close-ups of one area (a desk, a shelf, a corner) count as a room. Only if the photo is genuinely
+unreadable (almost black, heavily blurred, or no indoor space at all) say so briefly in
+spoken_response and leave the lists empty."""
 
 COMPARE_PROMPT = """This is a follow-up photo of the same space. Before, these items were flagged as clutter:
 {previous}
 
 Fill cleared_items with the flagged items that are now gone or tidied, and clutter_items with what
 still needs attention (flagged leftovers first, then anything new). spoken_response should open with
-progress, e.g. "Nice, two of three cleared", then name the next thing to fix."""
+progress, e.g. "Nice, two of three cleared", then name the next thing to fix.
+
+If this photo clearly shows a different area from the flagged items, treat it as a fresh scan: leave
+cleared_items empty and don't mention progress."""
 
 
 class RoomReport(BaseModel):

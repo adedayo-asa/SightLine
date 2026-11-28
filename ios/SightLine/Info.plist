@@ -31,6 +31,8 @@
 	<string>SightLine sends photos to the SightLine server on your laptop.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>SightLine reads new photos from your glasses so it can coach you on the room you're looking at.</string>
+	<key>SightLineAppKey</key>
+	<string>$(SIGHTLINE_APP_KEY)</string>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>

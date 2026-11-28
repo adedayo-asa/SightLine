@@ -15,6 +15,9 @@ targets:
     type: application
     platform: iOS
     sources: [SightLine]
+    configFiles:
+      Debug: SightLine.xcconfig
+      Release: SightLine.xcconfig
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.example.sightline.app
@@ -26,6 +29,7 @@ targets:
       path: SightLine/Info.plist
       properties:
         CFBundleDisplayName: SightLine
+        SightLineAppKey: $(SIGHTLINE_APP_KEY)
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSPhotoLibraryUsageDescription: SightLine reads new photos from your glasses so it can coach you on the room you're looking at.
