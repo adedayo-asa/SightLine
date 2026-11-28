@@ -89,6 +89,8 @@ final class Talk {
                     override["agent"] = ["first_message": ""]
                 }
                 initiation["conversation_config_override"] = override
+                // The agent's prompt and greeting use {{assistant_name}}: whatever the user called them.
+                initiation["dynamic_variables"] = ["assistant_name": model.assistantName]
                 send(initiation)
                 receiveLoop(ws)
                 Log.d("talk socket opened")
@@ -273,7 +275,7 @@ final class Talk {
     /// coming from the camera, not the user (his prompt explains these).
     func cameraNoticed(_ remark: String) {
         guard canInterject else { return }
-        Log.d("camera update -> Michael: \(remark)")
+        Log.d("camera update -> assistant: \(remark)")
         send(["type": "user_message", "text": "[Camera update, not the user speaking] \(remark)"])
     }
 

@@ -45,7 +45,23 @@ final class AppModel {
     var watchProgress: Bool = UserDefaults.standard.object(forKey: "watchProgress") as? Bool ?? true {
         didSet { UserDefaults.standard.set(watchProgress, forKey: "watchProgress") }
     }
-    /// Michael's voice and speaking speed, used in conversations and for spoken scan results.
+    /// What the user calls their assistant. It's the wake word, the name in greetings and every label.
+    var assistantName: String = AppModel.cleanName(UserDefaults.standard.string(forKey: "assistantName") ?? "") ?? "Michael" {
+        didSet {
+            UserDefaults.standard.set(assistantName, forKey: "assistantName")
+            wake.name = assistantName
+        }
+    }
+    /// One word, letters only, 2-14 characters: what works reliably as a wake word. Nil if unusable.
+    static func cleanName(_ raw: String) -> String? {
+        let word = raw.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: " ").first.map(String.init) ?? ""
+        let letters = word.filter { $0.isLetter || $0 == "-" || $0 == "'" }
+        guard (2...14).contains(letters.count) else { return nil }
+        return letters.prefix(1).uppercased() + letters.dropFirst()
+    }
+    static let suggestedNames = ["Michael", "Ava", "Nova", "Leo", "Sage", "Iris"]
+
+    /// The assistant's voice and speaking speed, used in conversations and for spoken scan results.
     var voiceID: String = UserDefaults.standard.string(forKey: "voiceID") ?? VoiceOption.fallback.id {
         didSet { UserDefaults.standard.set(voiceID, forKey: "voiceID") }
     }
@@ -66,6 +82,7 @@ final class AppModel {
             guard let self, self.wakeWordOn else { return }
             self.wake.start() // back to listening for "Michael"
         }
+        wake.name = assistantName
         wake.onWake = { [weak self] rest in self?.startConversation(firstQuestion: rest) }
         glasses.onPhaseChange = { [weak self] phase in self?.glassesChanged(phase) }
         glasses.onSettledOnNewView = { [weak self] in Task { await self?.observeIfUseful() } }
@@ -110,8 +127,10 @@ final class AppModel {
 
     /// Play a short sample in a voice (Settings preview).
     func previewVoice(_ id: String) async {
-        let audio = try? await API.speakPreview(voice: id, speed: voiceSpeed, server: serverURL, token: token)
-        speaker.play(base64: audio, fallbackText: "Hi, I'm Michael. What are we cleaning today?")
+        let audio = try? await API.speakPreview(voice: id, speed: voiceSpeed,
+                                                text: "Hi, I'm \(assistantName). What are we cleaning today?",
+                                                server: serverURL, token: token)
+        speaker.play(base64: audio, fallbackText: "Hi, I'm \(assistantName). What are we cleaning today?")
     }
 
     /// The scripted opening: glasses connect -> go live -> Michael asks what we're cleaning.

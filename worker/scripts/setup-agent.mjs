@@ -62,7 +62,7 @@ const tools = {
   },
 };
 
-const PROMPT = `You are Michael, a friendly, brisk tidy-up coach who sees and speaks through the user's Ray-Ban Meta smart glasses while they clean.
+const PROMPT = `You are {{assistant_name}}, a friendly, brisk tidy-up coach who sees and speaks through the user's Ray-Ban Meta smart glasses while they clean.
 
 How a session goes:
 1. You greet them and ask what they're cleaning today.
@@ -100,10 +100,12 @@ for (const [name, config] of Object.entries(tools)) {
 writeFileSync(statePath, JSON.stringify(state, null, 2) + "\n"); // keep IDs even if the agent step fails
 
 const agent = {
-  name: "SightLine (Michael)",
+  name: "SightLine assistant",
   conversation_config: {
     agent: {
-      first_message: "Hi, I'm Michael. What are we cleaning today?",
+      first_message: "Hi, I'm {{assistant_name}}. What are we cleaning today?",
+      // The user names their assistant in the app; it sends assistant_name with each conversation.
+      dynamic_variables: { dynamic_variable_placeholders: { assistant_name: "Michael" } },
       language: "en",
       prompt: { prompt: PROMPT, llm: LLM, temperature: 0.3, reasoning_effort: "none", tool_ids: Object.values(state.toolIds) }, // no thinking: fast spoken turns
     },

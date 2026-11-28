@@ -86,8 +86,8 @@ struct PillButtonStyle: ButtonStyle {
     }
 }
 
-/// Michael's orb: calm when idle, breathing while listening, pulsing while speaking.
-struct MichaelOrb: View {
+/// The assistant's orb: calm when idle, breathing while listening, pulsing while speaking.
+struct AssistantOrb: View {
     let status: Talk.Status
     @State private var pulse = false
 

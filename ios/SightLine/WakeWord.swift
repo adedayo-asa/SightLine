@@ -2,7 +2,7 @@ import AVFoundation
 import Speech
 import SwiftUI
 
-/// Listens for "Michael" with Apple's on-device speech recognition while SightLine is open, then hands
+/// Listens for the assistant's name (Michael unless the user renamed them) with Apple's on-device speech recognition while SightLine is open, then hands
 /// over whatever was said after it ("Michael, where should this go?" -> "where should this go?").
 /// Nothing leaves the phone until the wake word is heard. iOS limits one recognition request to about a
 /// minute, so the listener restarts itself every 50 s and after every result.
@@ -13,8 +13,17 @@ final class WakeWord {
     private(set) var unavailable: String?
     var onWake: ((String) -> Void)?
 
-    /// Words the recognizer may hear for "Michael".
-    private static let names = ["michael", "micheal", "michel", "mikael", "mikel"]
+    /// The wake word. Changing it restarts listening so the recognizer is primed for the new name.
+    var name = "Michael" {
+        didSet { if name != oldValue, listening { restart() } }
+    }
+    /// Words the recognizer may hear for the name (a few known mishearings for the default).
+    private var names: [String] {
+        let n = name.lowercased()
+        let variants: [String: [String]] = ["michael": ["micheal", "michel", "mikael", "mikel"],
+                                            "ava": ["eva", "aver"], "leo": ["lio"], "iris": ["irish"]]
+        return [n] + (variants[n] ?? [])
+    }
 
     @ObservationIgnored private let engine = AVAudioEngine()
     /// The phone's own language, whose on-device speech model is most likely installed.
@@ -40,7 +49,7 @@ final class WakeWord {
                 AVAudioApplication.requestRecordPermission { cont.resume(returning: $0) }
             }
             guard speech == .authorized, mic else {
-                unavailable = "Allow Speech Recognition and Microphone for SightLine in Settings to use \"Michael\"."
+                unavailable = "Allow Speech Recognition and Microphone for SightLine in Settings to use the wake word."
                 return
             }
             guard let recognizer, recognizer.isAvailable else {
@@ -66,7 +75,7 @@ final class WakeWord {
             req.shouldReportPartialResults = true
             if recognizer.supportsOnDeviceRecognition && !useServer { req.requiresOnDeviceRecognition = true }
             req.taskHint = .search
-            req.contextualStrings = ["Michael"]
+            req.contextualStrings = [name]
             request = req
 
             let input = engine.inputNode
@@ -123,7 +132,7 @@ final class WakeWord {
             failures += 1
             Log.d("wake: recognizer error \(failure) (#\(failures))")
             if failures >= 6 {
-                unavailable = "Couldn't start listening for \u{201C}Michael\u{201D} on this device. Use the Talk button instead."
+                unavailable = "Couldn't start listening for \u{201C}\(name)\u{201D} on this device. Use the Talk button instead."
                 stop()
                 return
             }
@@ -133,7 +142,7 @@ final class WakeWord {
             }
         }
         if text != nil { failures = 0 }
-        if let text, let rest = Self.afterWakeWord(in: text) {
+        if let text, let rest = afterWakeWord(in: text) {
             // Heard "Michael": wait a moment for the rest of the sentence to finish, then hand it over.
             settleTimer?.cancel()
             settleTimer = Task { [weak self] in
@@ -149,7 +158,7 @@ final class WakeWord {
 
     private func fire(_ rest: String) {
         guard listening else { return }
-        Log.d("wake: heard Michael, rest=\"\(rest)\"")
+        Log.d("wake: heard \(name), rest=\"\(rest)\"")
         settleTimer?.cancel()
         wanted = false
         endSession()
@@ -157,7 +166,8 @@ final class WakeWord {
     }
 
     /// The words after "Michael" if it was said (case-insensitive, punctuation ignored); nil otherwise.
-    static func afterWakeWord(in text: String) -> String? {
+    func afterWakeWord(in text: String) -> String? {
+        let names = self.names
         let words = text.lowercased().split { !$0.isLetter && $0 != "'" }.map(String.init)
         guard let i = words.lastIndex(where: { names.contains($0) }) else { return nil }
         let original = text.split(separator: " ").map(String.init)

@@ -20,6 +20,18 @@ struct ContentView: View {
     @State private var checking = false
     @State private var checkResult: String?
     @State private var showDetails = false
+    @State private var nameDraft = ""
+    @State private var nameError: String?
+
+    private func commitName() {
+        if let name = AppModel.cleanName(nameDraft) {
+            model.assistantName = name
+            nameDraft = name
+            nameError = nil
+        } else {
+            nameError = "Use one word of 2 to 14 letters."
+        }
+    }
 
     var body: some View {
         @Bindable var model = model
@@ -35,7 +47,7 @@ struct ContentView: View {
                             .font(.footnote).foregroundStyle(.red)
                     }
                     if let r = model.report {
-                        SectionLabel(text: "Michael's plan")
+                        SectionLabel(text: "\(model.assistantName)'s plan")
                         cards(r)
                     }
                     photoSection
@@ -94,7 +106,7 @@ struct ContentView: View {
             }
             switch g.phase {
             case .notRegistered:
-                Text("Link your Ray-Ban Meta glasses so Michael can see what you see.")
+                Text("Link your Ray-Ban Meta glasses so \(model.assistantName) can see what you see.")
                     .font(.subheadline).foregroundStyle(.white.opacity(0.8))
                 Button { g.register() } label: { Label("Connect glasses", systemImage: "link") }
                     .buttonStyle(PillButtonStyle())
@@ -111,7 +123,7 @@ struct ContentView: View {
             case .connecting:
                 ProgressView("Connecting to the glasses camera…").tint(.white).foregroundStyle(.white)
             case .live:
-                Text("Michael can see what you see. Talk to him, or use Scan below.")
+                Text("\(model.assistantName) can see what you see. Just talk, or use Scan below.")
                     .font(.footnote).foregroundStyle(.white.opacity(0.7))
             case .paused:
                 Text("Paused from the glasses. Tap the touchpad to resume.")
@@ -153,9 +165,9 @@ struct ContentView: View {
             }
             Button { Log.d("tap Talk"); t.toggle() } label: {
                 HStack(spacing: 12) {
-                    MichaelOrb(status: t.status)
+                    AssistantOrb(status: t.status)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(t.active ? "Michael · \(t.status.label.replacingOccurrences(of: "…", with: ""))" : "Talk to Michael")
+                        Text(t.active ? "\(model.assistantName) · \(t.status.label.replacingOccurrences(of: "…", with: ""))" : "Talk to \(model.assistantName)")
                             .font(.headline).foregroundStyle(.white)
                         Text(michaelSubtitle(t)).font(.caption).foregroundStyle(.white.opacity(0.7)).lineLimit(1)
                     }
@@ -168,7 +180,7 @@ struct ContentView: View {
                     .stroke(t.active ? Theme.coral.opacity(0.7) : Theme.mint.opacity(0.35), lineWidth: 1.2))
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(t.active ? "End conversation with Michael" : "Talk to Michael")
+            .accessibilityLabel(t.active ? "End conversation with \(model.assistantName)" : "Talk to \(model.assistantName)")
             if live {
                 HStack(spacing: 10) {
                     Button { Log.d("tap Scan room"); Task { await model.scanLive(.scan) } } label: {
@@ -196,7 +208,7 @@ struct ContentView: View {
     private func michaelSubtitle(_ t: Talk) -> String {
         if t.active { return t.lastAgent ?? t.lastUser ?? "Say what you're cleaning" }
         if let why = model.wake.unavailable { return why }
-        if model.wake.listening { return "Or just say \u{201C}Michael\u{201D}" }
+        if model.wake.listening { return "Or just say \u{201C}\(model.assistantName)\u{201D}" }
         return "Your tidy-up coach"
     }
 
@@ -345,6 +357,30 @@ struct ContentView: View {
                     HStack { Spacer(); Logo(size: 30); Spacer() }.listRowBackground(Color.clear)
                 }
                 Section {
+                    TextField("Name", text: $nameDraft)
+                        .textInputAutocapitalization(.words).autocorrectionDisabled()
+                        .onSubmit(commitName)
+                        .onAppear { nameDraft = model.assistantName }
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(AppModel.suggestedNames, id: \.self) { n in
+                                Button(n) { nameDraft = n; commitName() }
+                                    .font(.subheadline.weight(.medium))
+                                    .padding(.horizontal, 12).padding(.vertical, 6)
+                                    .background((model.assistantName == n ? Theme.mint : Theme.hairline).opacity(model.assistantName == n ? 0.25 : 1),
+                                                in: Capsule())
+                                    .foregroundStyle(Theme.ink)
+                                    .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                    if let nameError { Text(nameError).font(.caption).foregroundStyle(.red) }
+                } header: {
+                    Text("Your assistant")
+                } footer: {
+                    Text("This is the name you say to start talking and the name they introduce themselves with. One short word works best.")
+                }
+                Section {
                     ForEach(VoiceOption.all) { v in
                         HStack {
                             Button {
@@ -377,14 +413,14 @@ struct ContentView: View {
                         Slider(value: $model.voiceSpeed, in: 0.8...1.2, step: 0.05)
                     }
                 } header: {
-                    Text("Michael's voice")
+                    Text("\(model.assistantName)'s voice")
                 } footer: {
-                    Text("Used when you talk to Michael and for spoken scan results. Takes effect from the next conversation.")
+                    Text("Used when you talk to \(model.assistantName) and for spoken scan results. Takes effect from the next conversation.")
                 }
-                Section("Michael") {
-                    Toggle("Listen for \u{201C}Michael\u{201D}", isOn: $model.wakeWordOn)
+                Section("Behaviour") {
+                    Toggle("Listen for \u{201C}\(model.assistantName)\u{201D}", isOn: $model.wakeWordOn)
                     Toggle("Greet me when the glasses connect", isOn: $model.autoStart)
-                    Toggle("Michael notices progress as I tidy", isOn: $model.watchProgress)
+                    Toggle("\(model.assistantName) notices progress as I tidy", isOn: $model.watchProgress)
                 }
                 Section {
                     Label(model.usingCloud ? "Using SightLine Cloud" : "Using custom server",
@@ -421,7 +457,7 @@ struct ContentView: View {
             .background(Theme.background)
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("Done") { showSettings = false } }
+            .toolbar { Button("Done") { commitName(); showSettings = false } }
         }
         .tint(Theme.mint)
         .fontDesign(.rounded)

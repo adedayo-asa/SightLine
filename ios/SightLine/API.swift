@@ -124,13 +124,13 @@ enum API {
     }
 
     /// A short sample in a voice, for the Settings preview. Returns base64 MP3 (nil if TTS is unavailable).
-    static func speakPreview(voice: String, speed: Double, server: String, token: String) async throws -> String? {
+    static func speakPreview(voice: String, speed: Double, text: String, server: String, token: String) async throws -> String? {
         guard let url = URL(string: clean(server))?.appending(path: "speak") else { throw URLError(.badURL) }
         var req = URLRequest(url: url, timeoutInterval: 15)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue(clean(token), forHTTPHeaderField: "X-SightLine-Token")
-        req.httpBody = try JSONSerialization.data(withJSONObject: ["voice": voice, "speed": speed])
+        req.httpBody = try JSONSerialization.data(withJSONObject: ["voice": voice, "speed": speed, "text": text])
         let (data, _) = try await URLSession.shared.data(for: req)
         return (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["audio_base64"] as? String
     }
