@@ -5,7 +5,7 @@ Hands-free room coach on Ray-Ban Meta glasses: snap a photo → Claude finds the
 ```
 Glasses shutter → Meta AI app auto-import → camera roll
    → SightLine iOS app (PhotoWatcher, resize to 1024px JPEG)
-   → POST /analyze (laptop, FastAPI)
+   → POST /analyze (SightLine Cloud: Cloudflare Worker)
        → Claude (structured JSON) → ElevenLabs Flash v2.5 (needs spoken_response)
    ← JSON cards + base64 MP3 + per-stage timings
    → AVAudioPlayer → Bluetooth → glasses speakers
@@ -13,10 +13,26 @@ Glasses shutter → Meta AI app auto-import → camera roll
 
 ## Layout
 
-- `server/main.py` — FastAPI. `POST /analyze` (multipart `image`, `mode`=`scan`|`compare`), `POST /reset`, `GET /health`.
+- `worker/` — the production backend, a Cloudflare Worker at `https://sightline.sightline-worker.workers.dev`. API keys are Worker secrets; the app has the URL and app key built in (`ios/SightLine/Config.swift`), so users set up nothing.
+- `server/` — the same API in FastAPI, for local development or as a fallback (Settings → Advanced in the app).
 - `ios/` — SwiftUI app (iOS 17+). Project generated from `ios/project.yml` with XcodeGen.
 
-## Run the server
+## Deploy the cloud backend
+
+```bash
+cd worker
+npm install
+npx wrangler login          # once
+npx wrangler deploy
+npx wrangler secret put ANTHROPIC_API_KEY
+npx wrangler secret put ELEVENLABS_API_KEY
+npx wrangler secret put APP_KEY      # must match Config.appKey in the app
+npx wrangler tail                    # live logs, including per-request timings and errors
+```
+
+Run it locally with `npx wrangler dev`, keys in `worker/.dev.vars` (gitignored). Model and effort are `[vars]` in `wrangler.toml`.
+
+## Run the laptop server (optional fallback)
 
 ```bash
 cd server
