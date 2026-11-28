@@ -79,6 +79,19 @@ struct ContentView: View {
                     .frame(maxWidth: .infinity).frame(height: 260)
                     .overlay { Image(uiImage: frame).resizable().scaledToFill() }
                     .clipShape(RoundedRectangle(cornerRadius: 14))
+                    .overlay(alignment: .bottomLeading) { streamStats(g, frame) }
+            }
+            if g.phase == .live || g.phase == .ready || g.phase == .paused {
+                Picker("Quality", selection: Binding(get: { g.quality }, set: { g.quality = $0 })) {
+                    ForEach(Glasses.Quality.allCases) { Text($0.short).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                Text("Stream: \(g.quality.label). Fewer frames per second gives each frame more detail.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if let c = g.lastCapture {
+                Text("Last scan sent a \(c.kind), \(Int(c.size.width))×\(Int(c.size.height)), captured in \(c.ms) ms")
+                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             }
             switch g.phase {
             case .notRegistered:
@@ -111,6 +124,17 @@ struct ContentView: View {
         }
         .padding(14)
         .background(.background.secondary, in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    /// Live readout so stream quality and speed can be judged with numbers, not by eye.
+    private func streamStats(_ g: Glasses, _ frame: UIImage) -> some View {
+        let px = frame.pixelSize
+        return Text(String(format: "%.1f fps · %d×%d", g.measuredFPS, Int(px.width), Int(px.height)))
+            .font(.caption2.monospacedDigit().bold())
+            .padding(.horizontal, 8).padding(.vertical, 4)
+            .background(.black.opacity(0.55), in: Capsule())
+            .foregroundStyle(.white)
+            .padding(8)
     }
 
     private func liveTitle(_ g: Glasses) -> String {
@@ -196,7 +220,7 @@ struct ContentView: View {
     }
 
     private var timingBar: some View {
-        let order = ["prep", "claude", "tts", "total"]
+        let order = ["capture", "prep", "claude", "tts", "total"]
         return HStack {
             ForEach(order, id: \.self) { k in
                 if let v = model.timings[k] {

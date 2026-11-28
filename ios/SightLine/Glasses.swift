@@ -19,8 +19,59 @@ final class Glasses {
         case paused             // the glasses paused the stream (e.g. a tap on the touchpad)
     }
 
+    /// Bluetooth bandwidth is fixed, so fewer frames per second means each frame gets more detail.
+    enum Quality: String, CaseIterable, Identifiable {
+        case smooth, balanced, sharp, still
+        var id: String { rawValue }
+        var short: String {
+            switch self {
+            case .smooth: return "Smooth"
+            case .balanced: return "Balanced"
+            case .sharp: return "Sharp"
+            case .still: return "Max"
+            }
+        }
+        var label: String {
+            switch self {
+            case .smooth: return "Smooth (15 fps)"
+            case .balanced: return "Balanced (7 fps)"
+            case .sharp: return "Sharp (7 fps, HD)"
+            case .still: return "Max detail (2 fps, HD)"
+            }
+        }
+        var resolution: StreamingResolution {
+            switch self {
+            case .smooth, .balanced: return .medium
+            case .sharp, .still: return .high
+            }
+        }
+        var fps: UInt {
+            switch self {
+            case .smooth: return 15
+            case .balanced, .sharp: return 7
+            case .still: return 2
+            }
+        }
+    }
+
+    /// What the most recent scan actually sent: a full photo from the glasses, or a stream frame as a fallback.
+    struct CaptureInfo: Equatable {
+        var kind: String
+        var ms: Int
+        var size: CGSize
+    }
+
     private(set) var phase: Phase = .notRegistered
     private(set) var latestFrame: UIImage?
+    /// Frames actually received per second over the last 2 seconds (the SDK lowers it when bandwidth is short).
+    private(set) var measuredFPS: Double = 0
+    private(set) var lastCapture: CaptureInfo?
+    var quality: Quality = Quality(rawValue: UserDefaults.standard.string(forKey: "glassesQuality") ?? "") ?? .sharp {
+        didSet {
+            UserDefaults.standard.set(quality.rawValue, forKey: "glassesQuality")
+            if quality != oldValue, camera != nil { restartCamera() }
+        }
+    }
     private(set) var deviceName: String?
     private(set) var usingMock = false
     var error: String?
@@ -35,6 +86,7 @@ final class Glasses {
     @ObservationIgnored private var registration: RegistrationState = .unavailable
     @ObservationIgnored private var devices: [DeviceIdentifier] = []
     @ObservationIgnored private var photoWaiter: CheckedContinuation<UIImage?, Never>?
+    @ObservationIgnored private var frameTimes: [Date] = []
 
     static func configure() {
         do { try Wearables.configure() } catch { print("Wearables configure failed: \(error)") }
@@ -148,8 +200,7 @@ final class Glasses {
                     return
                 }
             }
-            // Medium (504x896) at 15 fps: a smooth preview and frames detailed enough for Claude.
-            let config = StreamConfiguration(videoCodec: .raw, resolution: .medium, frameRate: 15)
+            let config = StreamConfiguration(videoCodec: .raw, resolution: quality.resolution, frameRate: quality.fps)
             guard let cam = try s.addCamera(config: config) else {
                 error = "Couldn't open the glasses camera. Try again."
                 stopLive()
@@ -171,7 +222,7 @@ final class Glasses {
             }.store(in: streamTokens)
             stream.videoFramePublisher.listen { [weak self] frame in
                 guard let image = frame.makeUIImage() else { return }
-                Task { @MainActor in self?.latestFrame = image }
+                Task { @MainActor in self?.received(image) }
             }.store(in: streamTokens)
             stream.photoDataPublisher.listen { [weak self] photo in
                 let image = UIImage(data: photo.data)
@@ -190,11 +241,35 @@ final class Glasses {
         }
     }
 
+    private func received(_ image: UIImage) {
+        latestFrame = image
+        let now = Date()
+        frameTimes.append(now)
+        frameTimes.removeAll { now.timeIntervalSince($0) > 2 }
+        measuredFPS = Double(frameTimes.count) / 2
+    }
+
+    /// Changing quality while live: drop the camera and add a new one with the new settings.
+    private func restartCamera() {
+        camera?.stop()
+        camera = nil
+        let old = streamTokens
+        streamTokens = ListenerTokenBag()
+        Task { await old.cancelAll(); await startCamera() }
+    }
+
     /// A full-quality still from the glasses camera, falling back to the latest stream frame
     /// if the capture doesn't start or takes longer than a few seconds.
     func capture() async -> UIImage? {
-        guard let stream = camera?.stream, phase == .live, photoWaiter == nil else { return latestFrame }
-        guard stream.capturePhoto(format: .jpeg) else { return latestFrame }
+        let start = Date()
+        func record(_ kind: String, _ image: UIImage?) -> UIImage? {
+            if let image {
+                lastCapture = CaptureInfo(kind: kind, ms: Int(Date().timeIntervalSince(start) * 1000), size: image.pixelSize)
+            }
+            return image
+        }
+        guard let stream = camera?.stream, phase == .live, photoWaiter == nil else { return record("stream frame", latestFrame) }
+        guard stream.capturePhoto(format: .jpeg) else { return record("stream frame (photo refused)", latestFrame) }
         let photo: UIImage? = await withCheckedContinuation { cont in
             photoWaiter = cont
             Task { [weak self] in
@@ -202,7 +277,8 @@ final class Glasses {
                 self?.deliverPhoto(nil)
             }
         }
-        return photo ?? latestFrame
+        if let photo { return record("photo", photo) }
+        return record("stream frame (photo timed out)", latestFrame)
     }
 
     private func deliverPhoto(_ image: UIImage?) {
@@ -219,6 +295,8 @@ final class Glasses {
         camera = nil
         session = nil
         latestFrame = nil
+        frameTimes = []
+        measuredFPS = 0
         recomputePhase()
     }
 
@@ -253,4 +331,9 @@ final class Glasses {
             self.error = "Mock glasses failed: \(error)"
         }
     }
+}
+
+extension UIImage {
+    /// Size in pixels (not points), which is what matters for what Claude sees.
+    var pixelSize: CGSize { CGSize(width: size.width * scale, height: size.height * scale) }
 }

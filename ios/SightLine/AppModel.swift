@@ -42,6 +42,7 @@ final class AppModel {
             return
         }
         await analyze(image)
+        if let ms = glasses.lastCapture?.ms { timings["capture"] = ms }
     }
 
     /// The newest photo that arrived while a scan was running; analyzed as soon as that scan finishes.
