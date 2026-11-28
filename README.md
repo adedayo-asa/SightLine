@@ -22,16 +22,18 @@ Glasses shutter → Meta AI app auto-import → camera roll
 cd server
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 cp .env.example .env   # fill in keys
-set -a; source .env; set +a
-.venv/bin/uvicorn main:app --host 0.0.0.0 --port 8000
+brew install cloudflared
+./start.sh
 ```
 
-No keys yet? `SIGHTLINE_MOCK=1 .venv/bin/uvicorn main:app --host 0.0.0.0 --port 8000` returns a canned report so you can build the app against it.
+`start.sh` starts the server and a free Cloudflare tunnel, then prints a public `https://….trycloudflare.com` URL and an access token. Paste both into the app's settings. The phone then reaches the laptop over cellular or any Wi-Fi; the two don't need to share a network. The URL changes each time you run the script; the token is generated once and kept in `.env` (`SIGHTLINE_TOKEN`). Use `./start.sh --local` to skip the tunnel when both are on the same network.
+
+No keys yet? `SIGHTLINE_MOCK=1 ./start.sh` returns a canned report so you can build the app against it.
 
 Test it:
 
 ```bash
-curl -F image=@some_room.jpg -F mode=scan http://localhost:8000/analyze
+curl -H "X-SightLine-Token: <token>" -F image=@some_room.jpg -F mode=scan http://localhost:8000/analyze
 ```
 
 Behaviour worth knowing:
@@ -48,7 +50,7 @@ cd ios && xcodegen && open SightLine.xcodeproj
 
 In Xcode: Signing & Capabilities → pick your personal team (change the bundle ID if it's taken) → run on your iPhone. Free-team builds expire after 7 days, so reinstall the night before.
 
-In the app: gear icon → server URL. On your iPhone hotspot the laptop is usually `http://172.20.10.x:8000` (check System Settings → Wi-Fi → Details on the Mac), or use an ngrok `https://` URL.
+In the app: gear icon → paste the server URL and access token that `start.sh` printed.
 
 ## Pairing tiers
 
@@ -58,7 +60,8 @@ In the app: gear icon → server URL. On your iPhone hotspot the laptop is usual
 
 ## Demo-day checklist
 
-- [ ] Phone hotspot on; laptop joined; `curl http://<laptop-ip>:8000/health` works from the phone's Safari
+- [ ] `./start.sh` running; its URL and token are in the app; `<url>/health` opens in the phone's Safari
+- [ ] Laptop has its own internet connection (venue Wi-Fi or a hotspot); the phone can be on cellular
 - [ ] Accepted the Local Network and Photos (Full Access) prompts in SightLine
 - [ ] Glasses connected as Bluetooth audio; test that a reply plays in them
 - [ ] 3–4 tested photos of the prop in the camera roll (tier 3)

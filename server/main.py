@@ -13,7 +13,9 @@ import time
 
 import anthropic
 import httpx
-from fastapi import FastAPI, File, Form, UploadFile
+import secrets
+
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.responses import HTMLResponse
 from PIL import Image, ImageOps
 from pydantic import BaseModel
@@ -25,6 +27,9 @@ MODEL = os.environ.get("SIGHTLINE_MODEL", "claude-haiku-5-5")
 EFFORT = os.environ.get("SIGHTLINE_EFFORT", "low")
 VOICE_ID = os.environ.get("ELEVENLABS_VOICE_ID", "JBFqnCBsd6RMkjVDRZzb")
 MOCK = os.environ.get("SIGHTLINE_MOCK") == "1"
+# When the server is reachable through a public tunnel, anyone with the URL could spend your credits.
+# Set SIGHTLINE_TOKEN and the app must send the same value in the X-SightLine-Token header.
+TOKEN = os.environ.get("SIGHTLINE_TOKEN", "")
 # Thinking adds seconds and this task doesn't need it. Haiku 5.5 accepts "disabled" at effort <= high;
 # Sonnet 5.5 rejects "disabled" and uses "between_tools" to switch thinking off instead.
 if MODEL.startswith("claude-haiku"):
@@ -139,6 +144,11 @@ async def speak(text: str) -> str | None:
     return base64.b64encode(r.content).decode()
 
 
+def require_token(x_sightline_token: str = Header(default="")):
+    if TOKEN and not secrets.compare_digest(x_sightline_token, TOKEN):
+        raise HTTPException(status_code=401, detail="missing or wrong X-SightLine-Token")
+
+
 @app.on_event("startup")
 async def warm_up():
     """The first structured-output request is several seconds slower than later ones.
@@ -161,17 +171,17 @@ async def warm_up():
 
 @app.get("/health")
 async def health():
-    return {"ok": True, "mock": MOCK, "model": MODEL}
+    return {"ok": True, "mock": MOCK, "model": MODEL, "token_required": bool(TOKEN)}
 
 
-@app.post("/reset")
+@app.post("/reset", dependencies=[Depends(require_token)])
 async def reset():
     global last_report
     last_report = None
     return {"ok": True}
 
 
-@app.post("/analyze")
+@app.post("/analyze", dependencies=[Depends(require_token)])
 async def analyze(image: UploadFile = File(...), mode: str = Form("scan")):
     global last_report
     t0 = time.perf_counter()

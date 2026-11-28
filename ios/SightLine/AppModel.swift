@@ -8,6 +8,9 @@ final class AppModel {
     var serverURL: String = UserDefaults.standard.string(forKey: "serverURL") ?? "http://172.20.10.2:8000" {
         didSet { UserDefaults.standard.set(serverURL, forKey: "serverURL") }
     }
+    var token: String = UserDefaults.standard.string(forKey: "token") ?? "" {
+        didSet { UserDefaults.standard.set(token, forKey: "token") }
+    }
     var mode: Mode = .scan
     var photo: UIImage?
     var report: Report?
@@ -29,7 +32,7 @@ final class AppModel {
 
         let start = Date()
         do {
-            let res = try await API.analyze(image: image, mode: mode.rawValue, server: serverURL)
+            let res = try await API.analyze(image: image, mode: mode.rawValue, server: serverURL, token: token)
             report = res.uiData
             timings = res.timingsMs
             roundTripMs = Int(Date().timeIntervalSince(start) * 1000)
@@ -68,6 +71,6 @@ final class AppModel {
         timings = [:]
         roundTripMs = nil
         mode = .scan
-        await API.reset(server: serverURL)
+        await API.reset(server: serverURL, token: token)
     }
 }

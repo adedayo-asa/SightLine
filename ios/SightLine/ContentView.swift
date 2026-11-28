@@ -155,11 +155,13 @@ struct ContentView: View {
         return NavigationStack {
             Form {
                 Section("Server") {
-                    TextField("http://172.20.10.2:8000", text: $model.serverURL)
+                    TextField("https://….trycloudflare.com", text: $model.serverURL)
                         .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    SecureField("Access token", text: $model.token)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
                 }
                 Section {
-                    Text("Use your laptop's IP on the phone's hotspot (System Settings > Wi-Fi > Details on the Mac), or your ngrok https URL.")
+                    Text("Paste the https URL and token that start.sh prints on your laptop. Works over cellular or any Wi-Fi. On the same network you can also use http://<laptop-ip>:8000.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }

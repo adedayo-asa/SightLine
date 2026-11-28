@@ -16,6 +16,11 @@ struct AnalyzeResponse: Decodable {
     var mode: String
 }
 
+enum APIError: LocalizedError {
+    case badToken
+    var errorDescription: String? { "The server rejected the access token. Check it in Settings." }
+}
+
 enum API {
     /// Matches the server's default; smaller images upload faster and get a quicker reply from Claude.
     static let maxEdge: CGFloat = 1024
@@ -32,7 +37,7 @@ enum API {
         return resized.jpegData(compressionQuality: 0.8)
     }
 
-    static func analyze(image: UIImage, mode: String, server: String) async throws -> AnalyzeResponse {
+    static func analyze(image: UIImage, mode: String, server: String, token: String) async throws -> AnalyzeResponse {
         guard let url = URL(string: server.trimmingCharacters(in: .whitespaces))?.appending(path: "analyze") else {
             throw URLError(.badURL)
         }
@@ -51,9 +56,11 @@ enum API {
         req.httpMethod = "POST"
         req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
         req.setValue("true", forHTTPHeaderField: "ngrok-skip-browser-warning")
+        req.setValue(token, forHTTPHeaderField: "X-SightLine-Token")
 
         let (data, resp) = try await URLSession.shared.upload(for: req, from: body)
         if let http = resp as? HTTPURLResponse, http.statusCode != 200 {
+            if http.statusCode == 401 { throw APIError.badToken }
             throw URLError(.badServerResponse)
         }
         let decoder = JSONDecoder()
@@ -61,10 +68,11 @@ enum API {
         return try decoder.decode(AnalyzeResponse.self, from: data)
     }
 
-    static func reset(server: String) async {
-        guard let url = URL(string: server)?.appending(path: "reset") else { return }
+    static func reset(server: String, token: String) async {
+        guard let url = URL(string: server.trimmingCharacters(in: .whitespaces))?.appending(path: "reset") else { return }
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
+        req.setValue(token, forHTTPHeaderField: "X-SightLine-Token")
         _ = try? await URLSession.shared.data(for: req)
     }
 }
