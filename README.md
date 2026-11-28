@@ -1,1 +1,66 @@
 # SightLine
+
+Hands-free room coach on Ray-Ban Meta glasses: snap a photo → Claude finds the clutter and picks a scent → ElevenLabs speaks the advice in your ear. Snap again after tidying and it tells you what you've cleared.
+
+```
+Glasses shutter → Meta AI app auto-import → camera roll
+   → SightLine iOS app (PhotoWatcher, resize to 1568px JPEG)
+   → POST /analyze (laptop, FastAPI)
+       → Claude (structured JSON) → ElevenLabs Flash v2.5 (needs spoken_response)
+   ← JSON cards + base64 MP3 + per-stage timings
+   → AVAudioPlayer → Bluetooth → glasses speakers
+```
+
+## Layout
+
+- `server/main.py` — FastAPI. `POST /analyze` (multipart `image`, `mode`=`scan`|`compare`), `POST /reset`, `GET /health`.
+- `ios/` — SwiftUI app (iOS 17+). Project generated from `ios/project.yml` with XcodeGen.
+
+## Run the server
+
+```bash
+cd server
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+cp .env.example .env   # fill in keys
+set -a; source .env; set +a
+.venv/bin/uvicorn main:app --host 0.0.0.0 --port 8000
+```
+
+No keys yet? `SIGHTLINE_MOCK=1 .venv/bin/uvicorn main:app --host 0.0.0.0 --port 8000` returns a canned report so you can build the app against it.
+
+Test it:
+
+```bash
+curl -F image=@some_room.jpg -F mode=scan http://localhost:8000/analyze
+```
+
+Behaviour worth knowing:
+- Model defaults to `claude-haiku-5-5` at `low` effort for speed. Set `SIGHTLINE_MODEL=claude-sonnet-5-5` if the advice is weak.
+- If Claude fails, the response still carries a spoken fallback line. If ElevenLabs fails, `audio_base64` is `null` and the app speaks with on-device TTS. The user never gets silence.
+- `compare` mode diffs against the last scan (kept in memory) and fills `cleared_items`.
+
+## Run the iOS app
+
+```bash
+brew install xcodegen
+cd ios && xcodegen && open SightLine.xcodeproj
+```
+
+In Xcode: Signing & Capabilities → pick your personal team (change the bundle ID if it's taken) → run on your iPhone. Free-team builds expire after 7 days, so reinstall the night before.
+
+In the app: gear icon → server URL. On your iPhone hotspot the laptop is usually `http://172.20.10.x:8000` (check System Settings → Wi-Fi → Details on the Mac), or use an ngrok `https://` URL.
+
+## Pairing tiers
+
+1. **Device Access Toolkit** (stretch) — not wired in yet. Only attempt after tiers 2 and 3 work; 45-minute timebox.
+2. **Auto-import** — glasses paired to the Meta AI app with auto-import on. Toggle *Auto-analyze glasses photos* in SightLine (needs full photo access) and keep the app in the foreground. Each new photo is analyzed automatically.
+3. **Stage emergency** — *Pick photo* and choose a pre-taken shot of the demo prop. Same pipeline, live Claude + voice.
+
+## Demo-day checklist
+
+- [ ] Phone hotspot on; laptop joined; `curl http://<laptop-ip>:8000/health` works from the phone's Safari
+- [ ] Accepted the Local Network and Photos (Full Access) prompts in SightLine
+- [ ] Glasses connected as Bluetooth audio; test that a reply plays in them
+- [ ] 3–4 tested photos of the prop in the camera roll (tier 3)
+- [ ] 45-second backup video recorded
+- [ ] Phone screen mirrored to the projector
