@@ -19,39 +19,36 @@ final class Glasses {
         case paused             // the glasses paused the stream (e.g. a tap on the touchpad)
     }
 
-    /// Bluetooth bandwidth is fixed, so fewer frames per second means each frame gets more detail.
+    /// Stream settings Auto chooses between. 15 fps keeps the preview fluid; scans take a separate full
+    /// photo, so per-frame detail matters less than smoothness.
     enum Quality: String, CaseIterable, Identifiable {
-        // Ordered from most frames to most detail; the slider and Auto both use this order.
-        case smooth, balanced, sharp, max = "still"
+        case smooth, light, balanced
         var id: String { rawValue }
-        var rank: Int { Quality.allCases.firstIndex(of: self)! }
-        var short: String {
-            switch self {
-            case .smooth: return "Smooth"
-            case .balanced: return "Balanced"
-            case .sharp: return "Sharp"
-            case .max: return "Max"
-            }
-        }
         var label: String {
             switch self {
             case .smooth: return "Smooth (15 fps)"
+            case .light: return "Light (15 fps, lower resolution)"
             case .balanced: return "Balanced (7 fps)"
-            case .sharp: return "Sharp (7 fps, HD)"
-            case .max: return "Max detail (2 fps, HD)"
             }
         }
         var resolution: StreamingResolution {
             switch self {
             case .smooth, .balanced: return .medium
-            case .sharp, .max: return .high
+            case .light: return .low
             }
         }
         var fps: UInt {
             switch self {
-            case .smooth: return 15
-            case .balanced, .sharp: return 7
-            case .max: return 2
+            case .smooth, .light: return 15
+            case .balanced: return 7
+            }
+        }
+        /// Long edge in pixels the stream should arrive at; below this the toolkit has squeezed it.
+        var expectedLongEdge: CGFloat {
+            switch resolution {
+            case .high: return 1280
+            case .medium: return 896
+            default: return 640
             }
         }
     }
@@ -70,7 +67,7 @@ final class Glasses {
     private(set) var lastCapture: CaptureInfo?
     /// What the stream is set to right now. Always chosen automatically from head movement,
     /// connection health and glasses heat/battery (see evaluateAuto).
-    private(set) var activeQuality: Quality = .sharp
+    private(set) var activeQuality: Quality = .smooth
     /// Why Auto chose the current quality, shown under the slider.
     private(set) var autoReason = ""
     /// How much the view changed between frames (0 = identical, 255 = completely different).
@@ -311,10 +308,10 @@ final class Glasses {
 
     /// Every quality change needs a full camera restart (the toolkit can't reconfigure a running stream),
     /// and frequent restarts make the glasses end the stream. So Auto only steps down, and only when needed:
-    /// - start at Sharp (7 fps, HD); scans take a separate full photo, so this mostly affects the preview
-    /// - frames arriving under 60% of the requested rate, or below the requested resolution, for 3 s
-    ///   -> Balanced for the rest of the session (the toolkit is already squeezing the stream)
-    /// - glasses hot, low on battery or at a power limit -> Balanced for 60 s
+    /// - start at Smooth: 15 fps at 504x896
+    /// - frames arriving under 60% of 15 fps, or below 504x896, for 3 s -> Light (15 fps at 360x640)
+    ///   for the rest of the session: keep the preview fluid by giving up resolution, not frames
+    /// - glasses hot, low on battery or at a power limit -> Balanced (7 fps) for 60 s
     /// At most one switch every 30 s. The motion score is measured but not used here; Phase 2 uses it.
     private func evaluateAuto(force: Bool = false) {
         let now = Date()
@@ -322,9 +319,9 @@ final class Glasses {
         lastEval = now
         guard camera != nil, !restarting, phase == .live, now.timeIntervalSince(cameraStartedAt) > 5 else { return }
 
-        if !linkLimited, activeQuality != .balanced {
-            let expectedMax: CGFloat = activeQuality.resolution == .high ? 1280 : 896
-            let struggling = measuredFPS < Double(activeQuality.fps) * 0.6 || latestPixelMax < expectedMax * 0.9
+        if !linkLimited, activeQuality == .smooth {
+            let struggling = measuredFPS < Double(activeQuality.fps) * 0.6
+                || latestPixelMax < activeQuality.expectedLongEdge * 0.9
             if struggling { strugglingSince = strugglingSince ?? now } else { strugglingSince = nil }
             if let since = strugglingSince, now.timeIntervalSince(since) > 3 { linkLimited = true }
         }
@@ -333,9 +330,9 @@ final class Glasses {
         if now < constrainedUntil {
             target = .balanced; autoReason = "the glasses are hot or low on battery"
         } else if linkLimited {
-            target = .balanced; autoReason = "the Bluetooth link can't carry HD"
+            target = .light; autoReason = "the Bluetooth link can't keep up at full resolution"
         } else {
-            target = .sharp; autoReason = "the connection is healthy"
+            target = .smooth; autoReason = "the connection is healthy"
         }
         if target != activeQuality, force || now.timeIntervalSince(lastSwitch) >= 30 {
             apply(target, reason: autoReason)
@@ -427,7 +424,7 @@ final class Glasses {
         motion = 0
         strugglingSince = nil
         linkLimited = false
-        activeQuality = .sharp
+        activeQuality = .smooth
         autoReason = ""
         recomputePhase()
     }
