@@ -56,7 +56,7 @@ enum API {
         req.httpMethod = "POST"
         req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
         req.setValue("true", forHTTPHeaderField: "ngrok-skip-browser-warning")
-        req.setValue(token, forHTTPHeaderField: "X-SightLine-Token")
+        req.setValue(clean(token), forHTTPHeaderField: "X-SightLine-Token")
 
         let (data, resp) = try await URLSession.shared.upload(for: req, from: body)
         if let http = resp as? HTTPURLResponse, http.statusCode != 200 {
@@ -68,11 +68,32 @@ enum API {
         return try decoder.decode(AnalyzeResponse.self, from: data)
     }
 
+    static func clean(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    /// Checks the URL and token together, returning a message to show in Settings.
+    static func check(server: String, token: String) async -> String {
+        guard let url = URL(string: clean(server))?.appending(path: "check") else { return "That URL isn't valid." }
+        var req = URLRequest(url: url, timeoutInterval: 10)
+        req.setValue(clean(token), forHTTPHeaderField: "X-SightLine-Token")
+        do {
+            let (_, resp) = try await URLSession.shared.data(for: req)
+            switch (resp as? HTTPURLResponse)?.statusCode {
+            case 200: return "Connected. URL and token are both correct."
+            case 401: return "Server reached, but the token is wrong. Paste it again from start.sh."
+            case 404: return "Server reached, but it's an old version. Restart it with ./start.sh."
+            case let code?: return "Server replied with error \(code)."
+            case nil: return "No response from the server."
+            }
+        } catch {
+            return "Can't reach the server. Check the URL and that start.sh is running. (\(error.localizedDescription))"
+        }
+    }
+
     static func reset(server: String, token: String) async {
-        guard let url = URL(string: server.trimmingCharacters(in: .whitespaces))?.appending(path: "reset") else { return }
+        guard let url = URL(string: clean(server))?.appending(path: "reset") else { return }
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
-        req.setValue(token, forHTTPHeaderField: "X-SightLine-Token")
+        req.setValue(clean(token), forHTTPHeaderField: "X-SightLine-Token")
         _ = try? await URLSession.shared.data(for: req)
     }
 }

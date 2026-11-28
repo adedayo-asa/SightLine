@@ -145,8 +145,16 @@ async def speak(text: str) -> str | None:
 
 
 def require_token(x_sightline_token: str = Header(default="")):
-    if TOKEN and not secrets.compare_digest(x_sightline_token, TOKEN):
+    sent = x_sightline_token.strip()  # pasted tokens often pick up a stray space or newline
+    if TOKEN and not secrets.compare_digest(sent, TOKEN.strip()):
+        log.warning("rejected request: %s token", "missing" if not sent else f"wrong ({len(sent)}-char)")
         raise HTTPException(status_code=401, detail="missing or wrong X-SightLine-Token")
+
+
+@app.get("/check", dependencies=[Depends(require_token)])
+async def check():
+    """Lets the app's Test connection button confirm both the URL and the token."""
+    return {"ok": True}
 
 
 @app.on_event("startup")

@@ -13,6 +13,8 @@ struct ContentView: View {
     @Environment(AppModel.self) private var model
     @State private var pick: PhotosPickerItem?
     @State private var showSettings = false
+    @State private var checking = false
+    @State private var checkResult: String?
 
     var body: some View {
         @Bindable var model = model
@@ -157,8 +159,20 @@ struct ContentView: View {
                 Section("Server") {
                     TextField("https://….trycloudflare.com", text: $model.serverURL)
                         .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    SecureField("Access token", text: $model.token)
+                    TextField("Access token", text: $model.token)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .font(.body.monospaced())
+                }
+                Section {
+                    Button(checking ? "Testing…" : "Test connection") {
+                        checking = true
+                        Task {
+                            checkResult = await API.check(server: model.serverURL, token: model.token)
+                            checking = false
+                        }
+                    }
+                    .disabled(checking)
+                    if let checkResult { Text(checkResult).font(.footnote) }
                 }
                 Section {
                     Text("Paste the https URL and token that start.sh prints on your laptop. Works over cellular or any Wi-Fi. On the same network you can also use http://<laptop-ip>:8000.")
