@@ -17,8 +17,8 @@ struct AnalyzeResponse: Decodable {
 }
 
 enum API {
-    /// Claude downsizes anything larger, so shrinking on the phone only saves upload time.
-    static let maxEdge: CGFloat = 1568
+    /// Matches the server's default; smaller images upload faster and get a quicker reply from Claude.
+    static let maxEdge: CGFloat = 1024
 
     static func jpeg(from image: UIImage) -> Data? {
         let size = image.size

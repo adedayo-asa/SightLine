@@ -25,20 +25,30 @@ MODEL = os.environ.get("SIGHTLINE_MODEL", "claude-haiku-5-5")
 EFFORT = os.environ.get("SIGHTLINE_EFFORT", "low")
 VOICE_ID = os.environ.get("ELEVENLABS_VOICE_ID", "JBFqnCBsd6RMkjVDRZzb")
 MOCK = os.environ.get("SIGHTLINE_MOCK") == "1"
-MAX_EDGE = 1568  # Claude downsizes beyond this anyway; sending more only costs upload time
+# Thinking adds seconds and this task doesn't need it. Haiku 5.5 accepts "disabled" at effort <= high;
+# Sonnet 5.5 rejects "disabled" and uses "between_tools" to switch thinking off instead.
+if MODEL.startswith("claude-haiku"):
+    THINKING = {"type": "disabled"}
+elif MODEL == "claude-sonnet-5-5":
+    THINKING = {"type": "between_tools"}
+else:
+    THINKING = anthropic.omit
+# Claude downsizes beyond 1568 anyway; smaller images mean fewer input tokens and a faster reply.
+MAX_EDGE = int(os.environ.get("SIGHTLINE_MAX_EDGE", "1024"))
 
 SYSTEM_PROMPT = """You are SightLine, a spatial organization and atmosphere coach speaking through smart glasses.
 The user is standing in a room and has just taken a photo from their point of view.
 
-Identify the visible items that create the most visual clutter, then give at most two short placement
-instructions, most impactful first. Use relative spatial cues as seen in the photo ("left corner",
-"under the desk", "top shelf on your right"); never guess exact measurements.
+Speed matters more than completeness: the user is waiting in silence for your answer.
 
-Suggest a 2-3 word scent pairing, and justify it in one sentence using cues you can actually see
-(materials, colours, light, plants, how the space is used).
-
-spoken_response is read aloud in the user's ear: two conversational sentences, at most 35 words,
-saying what to move or hide first and naming the scent. No lists, no emoji, no markdown.
+- clutter_items: the 3 biggest sources of visual clutter, at most 3, each 2-6 words with a location
+  ("papers on the right floor").
+- quick_actions: exactly 2 placement instructions, most impactful first, each under 12 words. Use
+  relative spatial cues as seen in the photo ("left corner", "under the desk"); never guess measurements.
+- scent_profile: a 2-3 word scent pairing. scent_reason: one short sentence (under 20 words) citing
+  cues you can actually see (materials, colours, light, plants).
+- spoken_response: read aloud in the user's ear. Two short conversational sentences, 30 words or fewer
+  in total: what to move first, then the scent. No lists, no emoji, no markdown.
 
 If the photo is too dark, blurry or doesn't show a room, say so briefly in spoken_response and leave
 the lists empty."""
@@ -97,6 +107,7 @@ async def ask_claude(jpeg: bytes, mode: str) -> RoomReport:
     resp = await claude.messages.parse(
         model=MODEL,
         max_tokens=1024,
+        thinking=THINKING,
         output_config={"effort": EFFORT},
         system=SYSTEM_PROMPT,
         messages=[{
@@ -126,6 +137,26 @@ async def speak(text: str) -> str | None:
     )
     r.raise_for_status()
     return base64.b64encode(r.content).decode()
+
+
+@app.on_event("startup")
+async def warm_up():
+    """The first structured-output request is several seconds slower than later ones.
+    Pay that cost at startup with a tiny blank image, not on stage. Costs a fraction of a cent."""
+    if MOCK:
+        return
+
+    async def run():
+        buf = io.BytesIO()
+        Image.new("RGB", (64, 64), (128, 128, 128)).save(buf, format="JPEG")
+        t = time.perf_counter()
+        try:
+            await ask_claude(buf.getvalue(), "scan")
+            log.info("warm-up done in %dms", (time.perf_counter() - t) * 1000)
+        except Exception as e:
+            log.warning("warm-up failed (check ANTHROPIC_API_KEY / credits): %s", e)
+
+    asyncio.create_task(run())
 
 
 @app.get("/health")

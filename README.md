@@ -4,7 +4,7 @@ Hands-free room coach on Ray-Ban Meta glasses: snap a photo → Claude finds the
 
 ```
 Glasses shutter → Meta AI app auto-import → camera roll
-   → SightLine iOS app (PhotoWatcher, resize to 1568px JPEG)
+   → SightLine iOS app (PhotoWatcher, resize to 1024px JPEG)
    → POST /analyze (laptop, FastAPI)
        → Claude (structured JSON) → ElevenLabs Flash v2.5 (needs spoken_response)
    ← JSON cards + base64 MP3 + per-stage timings
@@ -35,7 +35,7 @@ curl -F image=@some_room.jpg -F mode=scan http://localhost:8000/analyze
 ```
 
 Behaviour worth knowing:
-- Model defaults to `claude-haiku-5-5` at `low` effort for speed. Set `SIGHTLINE_MODEL=claude-sonnet-5-5` if the advice is weak.
+- Model defaults to `claude-haiku-5-5` at `low` effort with thinking off, and images are sent at 1024px (`SIGHTLINE_MAX_EDGE`). Warm scans take about 3s for Claude plus about 0.6s for ElevenLabs. On startup the server sends one tiny warm-up request so the first real scan isn't slow. Set `SIGHTLINE_MODEL=claude-sonnet-5-5` if the advice is weak.
 - If Claude fails, the response still carries a spoken fallback line. If ElevenLabs fails, `audio_base64` is `null` and the app speaks with on-device TTS. The user never gets silence.
 - `compare` mode diffs against the last scan (kept in memory) and fills `cleared_items`.
 
