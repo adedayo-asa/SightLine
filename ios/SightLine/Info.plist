@@ -55,6 +55,8 @@
 	<string>SightLine connects to your Meta glasses over Bluetooth.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>SightLine connects to your glasses over Wi-Fi to see what you see, and can reach a SightLine server on your network.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>SightLine listens when you tap Talk, so you can ask it questions hands-free.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>SightLine reads new photos from your glasses so it can coach you on the room you're looking at.</string>
 	<key>SightLineAppKey</key>

@@ -53,6 +53,7 @@ targets:
         NSPhotoLibraryUsageDescription: SightLine reads new photos from your glasses so it can coach you on the room you're looking at.
         NSLocalNetworkUsageDescription: SightLine connects to your glasses over Wi-Fi to see what you see, and can reach a SightLine server on your network.
         NSBluetoothAlwaysUsageDescription: SightLine connects to your Meta glasses over Bluetooth.
+        NSMicrophoneUsageDescription: SightLine listens when you tap Talk, so you can ask it questions hands-free.
         # Bluetooth Classic camera path (works with a free Apple account). For Wi-Fi streaming on a paid
         # account, add NSBonjourServices [_bonjour._tcp] and the hotspot entitlements, and drop these two.
         UIBackgroundModes: [bluetooth-central, bluetooth-peripheral, external-accessory]

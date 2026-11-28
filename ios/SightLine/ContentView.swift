@@ -103,7 +103,7 @@ struct ContentView: View {
             case .connecting:
                 ProgressView("Connecting to the glasses camera…")
             case .live:
-                Text("Use the buttons at the bottom to scan or stop.")
+                Text("Use the buttons at the bottom to scan, talk or stop.")
                     .font(.caption).foregroundStyle(.secondary)
             case .paused:
                 Text("Paused from the glasses. Tap the touchpad to resume.")
@@ -114,12 +114,30 @@ struct ContentView: View {
         .background(.background.secondary, in: RoundedRectangle(cornerRadius: 14))
     }
 
-    /// Bottom bar while the glasses are live (or connecting/paused): scan, check progress, stop.
-    @ViewBuilder private var liveBar: some View {
+    /// Bottom bar: Talk is always here; Scan, Progress and Stop join it while the glasses are live.
+    /// Pinned to the bottom so nothing can scroll over it.
+    private var liveBar: some View {
         let g = model.glasses
-        if g.phase == .live || g.phase == .paused || g.phase == .connecting {
-            VStack(spacing: 8) {
-                if model.busy { ProgressView("Looking…") }
+        let t = model.talk
+        let live = g.phase == .live || g.phase == .paused || g.phase == .connecting
+        return VStack(spacing: 8) {
+            if model.busy { ProgressView("Looking…") }
+            if t.active, let line = t.lastAgent ?? t.lastUser {
+                Text(line).font(.footnote).lineLimit(2).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if case .failed(let why) = t.status {
+                Label(why, systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(.red)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Button { Log.d("tap Talk"); t.toggle() } label: {
+                Label(t.active ? "\(t.status.label)  ·  tap to end" : "Talk to SightLine",
+                      systemImage: t.active ? "waveform" : "mic.fill")
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(t.active ? .orange : .blue)
+            if live {
                 HStack(spacing: 10) {
                     Button { Log.d("tap Scan room"); Task { await model.scanLive(.scan) } } label: {
                         Label("Scan", systemImage: "viewfinder").frame(maxWidth: .infinity, minHeight: 44)
@@ -137,9 +155,9 @@ struct ContentView: View {
                     .buttonStyle(.bordered)
                 }
             }
-            .padding(.horizontal).padding(.vertical, 10)
-            .background(.regularMaterial)
         }
+        .padding(.horizontal).padding(.vertical, 10)
+        .background(.regularMaterial)
     }
 
     /// The stream quality is always automatic; show what it picked and why.

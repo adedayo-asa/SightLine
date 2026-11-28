@@ -29,10 +29,42 @@ final class AppModel {
     private var watcher: PhotoWatcher?
     /// Live connection to the Meta glasses camera (Wearables Device Access Toolkit).
     let glasses: Glasses
+    /// Spoken conversation with the SightLine agent.
+    let talk = Talk()
 
     init() {
         Glasses.configure() // must run before any other toolkit call
         glasses = Glasses()
+        talk.attach(self)
+    }
+
+    /// What the user is looking at for the agent: a fresh glasses photo if live, else the last photo.
+    private func currentView() async -> UIImage? {
+        if glasses.phase == .live { return await glasses.capture() }
+        return photo
+    }
+
+    /// The agent's look tool.
+    func lookForAgent(_ question: String) async throws -> String {
+        guard let image = await currentView() else {
+            throw ClientToolErrorText.noView
+        }
+        photo = image
+        return try await API.look(image: image, question: question, server: serverURL, token: token)
+    }
+
+    /// The agent's scan_room tool: run the scan (cards update on screen) and describe it for the agent to say.
+    func scanForAgent(progress: Bool) async throws -> String {
+        guard let image = await currentView() else { throw ClientToolErrorText.noView }
+        mode = progress && canCheckProgress ? .compare : .scan
+        await analyze(image)
+        guard let r = report else { throw ClientToolErrorText.failed }
+        var parts = ["Summary to say: \(r.spokenResponse)"]
+        if !r.clearedItems.isEmpty { parts.append("Cleared: \(r.clearedItems.joined(separator: "; "))") }
+        if !r.clutterItems.isEmpty { parts.append("Still to do: \(r.clutterItems.joined(separator: "; "))") }
+        if !r.quickActions.isEmpty { parts.append("Actions: \(r.quickActions.joined(separator: "; "))") }
+        if !r.scentProfile.isEmpty { parts.append("Scent: \(r.scentProfile)") }
+        return parts.joined(separator: "\n")
     }
 
     /// Scan whatever the glasses are looking at right now: a full-quality still if possible, else the latest frame.
@@ -86,7 +118,8 @@ final class AppModel {
             timings = res.timingsMs
             roundTripMs = Int(Date().timeIntervalSince(start) * 1000)
             Log.d("analyze done in \(roundTripMs ?? -1) ms")
-            speaker.play(base64: res.audioBase64, fallbackText: res.uiData.spokenResponse)
+            // In Talk mode the agent speaks the result itself.
+            if !talk.active { speaker.play(base64: res.audioBase64, fallbackText: res.uiData.spokenResponse) }
             // After a first scan, the next photo is naturally a "how did I do" check.
             if mode == .scan, !res.uiData.clutterItems.isEmpty { mode = .compare }
         } catch APIError.badToken where usingCloud {
@@ -139,5 +172,17 @@ final class AppModel {
         Task { await API.reset(server: server, token: token) } // the cloud keeps no state; this is for the laptop server
         justReset = true
         Task { try? await Task.sleep(for: .seconds(2)); justReset = false }
+    }
+}
+
+/// Errors the agent's tools report back, phrased for the agent to relay.
+enum ClientToolErrorText: LocalizedError {
+    case noView, failed, unknownTool(String)
+    var errorDescription: String? {
+        switch self {
+        case .unknownTool(let name): return "SightLine has no tool called \(name)."
+        case .noView: return "The glasses camera isn't live and there's no photo yet. Ask the user to tap Go live."
+        case .failed: return "The scan didn't come back. Ask the user to try again."
+        }
     }
 }

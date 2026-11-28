@@ -3,6 +3,9 @@
  * Same API as server/main.py, so the app can talk to either. Keys live in Worker secrets, never in the app.
  *
  * POST /analyze  multipart: image (JPEG), mode ("scan" | "compare"), previous (JSON array of earlier clutter items)
+ * POST /look     multipart: image (JPEG), question -> { answer }: the voice agent's "look" tool
+ * GET  /convai-signed-url -> { signed_url }: WebSocket URL for Talk mode (the app's direct WebSocket client)
+ * GET  /convai-token -> { token }: short-lived ElevenLabs conversation token (for the WebRTC SDK)
  * GET  /check    confirms the app key
  * GET  /health
  */
@@ -14,6 +17,7 @@ export interface Env {
   ANTHROPIC_API_KEY: string;
   ELEVENLABS_API_KEY?: string;
   APP_KEY: string; // shared with the app build; stops strangers who find the URL from spending your credits
+  AGENT_ID?: string; // the SightLine ElevenLabs agent (Talk mode), set in wrangler.toml [vars]
   MODEL?: string;
   EFFORT?: string;
   VOICE_ID?: string;
@@ -130,6 +134,76 @@ async function askClaude(env: Env, jpeg: Uint8Array, mode: string, previous: str
   return resp.parsed_output as RoomReport;
 }
 
+const LOOK_PROMPT = `You are the eyes of SightLine, a voice assistant on smart glasses. The photo is exactly what the
+wearer is looking at right now. Answer their question about it in at most two short spoken sentences,
+using relative spatial cues ("on your left", "the shelf above the desk"). Say only what you can actually
+see; if the photo doesn't show enough to answer, say what you can see and suggest where to look.
+No lists, no markdown.`;
+
+/** The voice agent's "look" tool: answer one question about the current glasses photo. */
+async function look(req: Request, env: Env): Promise<Response> {
+  const t0 = Date.now();
+  const form = await req.formData();
+  const image = form.get("image");
+  const question = String(form.get("question") ?? "What am I looking at?").slice(0, 500);
+  if (!image || typeof image === "string") return json({ detail: "missing image" }, 400);
+  if (env.MOCK === "1") return json({ answer: "I can see a desk with a laptop and two mugs on the left.", ms: 0 });
+
+  const model = env.MODEL || "claude-haiku-5-5";
+  const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
+  try {
+    const resp = await client.messages.create({
+      model,
+      max_tokens: 400,
+      ...(model.startsWith("claude-haiku") ? { thinking: { type: "disabled" as const } } : {}),
+      system: LOOK_PROMPT,
+      messages: [{
+        role: "user",
+        content: [
+          { type: "image", source: { type: "base64", media_type: "image/jpeg", data: toBase64(new Uint8Array(await image.arrayBuffer())) } },
+          { type: "text", text: question },
+        ],
+      }],
+      output_config: { effort: (env.EFFORT || "low") as "low" },
+    } as Parameters<typeof client.messages.create>[0]) as Anthropic.Message;
+    if (resp.stop_reason === "refusal") return json({ answer: "I can't help with that one.", ms: Date.now() - t0 });
+    const answer = resp.content.filter((b): b is Anthropic.TextBlock => b.type === "text").map((b) => b.text).join(" ").trim();
+    console.log(`look ${Date.now() - t0}ms`);
+    return json({ answer: answer || "I couldn't make that out. Try looking again.", ms: Date.now() - t0 });
+  } catch (e) {
+    console.error("look failed:", e);
+    return json({ answer: "I couldn't see clearly just then. Try again in a moment.", ms: Date.now() - t0 });
+  }
+}
+
+/** Signed WebSocket URL (valid 15 min to start) so the app can talk to the agent without the ElevenLabs key. */
+async function convaiSignedURL(env: Env): Promise<Response> {
+  if (!env.AGENT_ID || !env.ELEVENLABS_API_KEY) return json({ detail: "Talk mode isn't set up on the server" }, 503);
+  const r = await fetch(`https://api.elevenlabs.io/v1/convai/conversation/get-signed-url?agent_id=${encodeURIComponent(env.AGENT_ID)}`, {
+    headers: { "xi-api-key": env.ELEVENLABS_API_KEY },
+  });
+  if (!r.ok) {
+    console.error("signed url failed", r.status, (await r.text()).slice(0, 300));
+    return json({ detail: `ElevenLabs refused the request (${r.status})` }, 502);
+  }
+  const body = (await r.json()) as { signed_url?: string };
+  return body.signed_url ? json({ signed_url: body.signed_url }) : json({ detail: "no signed_url in ElevenLabs response" }, 502);
+}
+
+/** Short-lived token so the app can start a Talk conversation without ever holding the ElevenLabs key. */
+async function convaiToken(env: Env): Promise<Response> {
+  if (!env.AGENT_ID || !env.ELEVENLABS_API_KEY) return json({ detail: "Talk mode isn't set up on the server" }, 503);
+  const r = await fetch(`https://api.elevenlabs.io/v1/convai/conversation/token?agent_id=${encodeURIComponent(env.AGENT_ID)}`, {
+    headers: { "xi-api-key": env.ELEVENLABS_API_KEY },
+  });
+  if (!r.ok) {
+    console.error("convai token failed", r.status, (await r.text()).slice(0, 300));
+    return json({ detail: `ElevenLabs refused the token request (${r.status})` }, 502);
+  }
+  const body = (await r.json()) as { token?: string };
+  return body.token ? json({ token: body.token }) : json({ detail: "no token in ElevenLabs response" }, 502);
+}
+
 async function speak(env: Env, text: string): Promise<string | null> {
   if (env.MOCK === "1" || !env.ELEVENLABS_API_KEY) return null; // app falls back to on-device speech
   const voice = env.VOICE_ID || "JBFqnCBsd6RMkjVDRZzb";
@@ -179,6 +253,9 @@ export default {
     if (pathname === "/check") return json({ ok: true });
     if (pathname === "/reset") return json({ ok: true }); // state lives in the app now; kept for API parity
     if (pathname === "/analyze" && req.method === "POST") return analyze(req, env);
+    if (pathname === "/look" && req.method === "POST") return look(req, env);
+    if (pathname === "/convai-token") return convaiToken(env);
+    if (pathname === "/convai-signed-url") return convaiSignedURL(env);
     return json({ detail: "not found" }, 404);
   },
 };

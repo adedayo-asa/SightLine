@@ -8,5 +8,6 @@ enabled = true
 # Secrets (set with `npx wrangler secret put NAME`, never committed):
 #   ANTHROPIC_API_KEY, ELEVENLABS_API_KEY, APP_KEY
 [vars]
+AGENT_ID = "agent_7201m8hckpx5fbt9gmhxaxpxyjgx"
 MODEL = "claude-haiku-5-5"
 EFFORT = "low"

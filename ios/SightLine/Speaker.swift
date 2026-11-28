@@ -14,6 +14,8 @@ final class Speaker {
 
     func play(base64: String?, fallbackText: String) {
         stop()
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
+        try? AVAudioSession.sharedInstance().setActive(true)
         if let base64, let data = Data(base64Encoded: base64), let p = try? AVAudioPlayer(data: data) {
             player = p
             p.play()

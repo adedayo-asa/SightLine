@@ -18,7 +18,13 @@ struct AnalyzeResponse: Decodable {
 
 enum APIError: LocalizedError {
     case badToken
-    var errorDescription: String? { "The server rejected the access token. Check it in Settings." }
+    case server(String)
+    var errorDescription: String? {
+        switch self {
+        case .badToken: return "The server rejected the access token. Check it in Settings."
+        case .server(let detail): return "Server error \(detail)"
+        }
+    }
 }
 
 enum API {
@@ -90,6 +96,54 @@ enum API {
         } catch {
             return "Can't reach the server. Check the URL and that start.sh is running. (\(error.localizedDescription))"
         }
+    }
+
+    /// The voice agent's "look" tool: ask Claude one question about a photo of what the user sees.
+    static func look(image: UIImage, question: String, server: String, token: String) async throws -> String {
+        guard let url = URL(string: clean(server))?.appending(path: "look") else { throw URLError(.badURL) }
+        guard let jpeg = jpeg(from: image) else { throw URLError(.cannotDecodeContentData) }
+        let boundary = "sightline-\(UUID().uuidString)"
+        var body = Data()
+        func add(_ s: String) { body.append(Data(s.utf8)) }
+        add("--\(boundary)\r\nContent-Disposition: form-data; name=\"question\"\r\n\r\n\(question)\r\n")
+        add("--\(boundary)\r\nContent-Disposition: form-data; name=\"image\"; filename=\"view.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n")
+        body.append(jpeg)
+        add("\r\n--\(boundary)--\r\n")
+        var req = URLRequest(url: url, timeoutInterval: 15)
+        req.httpMethod = "POST"
+        req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        req.setValue(clean(token), forHTTPHeaderField: "X-SightLine-Token")
+        let (data, resp) = try await URLSession.shared.upload(for: req, from: body)
+        guard (resp as? HTTPURLResponse)?.statusCode == 200,
+              let answer = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["answer"] as? String
+        else { throw URLError(.badServerResponse) }
+        return answer
+    }
+
+    /// A signed WebSocket URL for the SightLine agent, from our backend (the ElevenLabs key never reaches the app).
+    static func convaiSignedURL(server: String, token: String) async throws -> URL {
+        guard let url = URL(string: clean(server))?.appending(path: "convai-signed-url") else { throw URLError(.badURL) }
+        var req = URLRequest(url: url, timeoutInterval: 10)
+        req.setValue(clean(token), forHTTPHeaderField: "X-SightLine-Token")
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        let json = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+        guard (resp as? HTTPURLResponse)?.statusCode == 200, let s = json["signed_url"] as? String, let u = URL(string: s) else {
+            throw APIError.server("\((resp as? HTTPURLResponse)?.statusCode ?? 0): \(json["detail"] as? String ?? "no signed URL")")
+        }
+        return u
+    }
+
+    /// A short-lived ElevenLabs conversation token from our backend (the ElevenLabs key never reaches the app).
+    static func convaiToken(server: String, token: String) async throws -> String {
+        guard let url = URL(string: clean(server))?.appending(path: "convai-token") else { throw URLError(.badURL) }
+        var req = URLRequest(url: url, timeoutInterval: 10)
+        req.setValue(clean(token), forHTTPHeaderField: "X-SightLine-Token")
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        let json = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+        guard (resp as? HTTPURLResponse)?.statusCode == 200, let t = json["token"] as? String else {
+            throw APIError.server("\((resp as? HTTPURLResponse)?.statusCode ?? 0): \(json["detail"] as? String ?? "no token")")
+        }
+        return t
     }
 
     static func reset(server: String, token: String) async {
