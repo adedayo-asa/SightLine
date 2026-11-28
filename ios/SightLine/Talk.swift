@@ -39,6 +39,10 @@ final class Talk {
     }
 
     @ObservationIgnored private weak var model: AppModel?
+    /// Called when a conversation ends, so the app can go back to listening for "Michael".
+    @ObservationIgnored var onEnded: (() -> Void)?
+    /// Said straight after the wake word ("Michael, where should this go?"); sent as the first message.
+    @ObservationIgnored private var firstQuestion: String?
     @ObservationIgnored private var socket: URLSessionWebSocketTask?
     @ObservationIgnored private let engine = AVAudioEngine()
     @ObservationIgnored private let player = AVAudioPlayerNode()
@@ -51,15 +55,17 @@ final class Talk {
 
     func attach(_ model: AppModel) { self.model = model }
 
-    func toggle() { if active { stop() } else { start() } }
+    func toggle() { if active { stop() } else { model?.startConversation(firstQuestion: nil) } }
 
     // MARK: - Start / stop
 
-    func start() {
+    func start(firstQuestion: String? = nil) {
         guard let model, !active else { return }
         status = .connecting
         lastUser = nil
         lastAgent = nil
+        let q = firstQuestion?.trimmingCharacters(in: .whitespaces) ?? ""
+        self.firstQuestion = q.isEmpty ? nil : q
         let server = model.serverURL, token = model.token
         Task {
             do {
@@ -76,7 +82,12 @@ final class Talk {
                 let ws = URLSession.shared.webSocketTask(with: url)
                 socket = ws
                 ws.resume()
-                send(["type": "conversation_initiation_client_data"])
+                var initiation: [String: Any] = ["type": "conversation_initiation_client_data"]
+                if self.firstQuestion != nil {
+                    // They already asked something after "Michael": skip the greeting and answer that.
+                    initiation["conversation_config_override"] = ["agent": ["first_message": ""]]
+                }
+                send(initiation)
                 receiveLoop(ws)
                 Log.d("talk socket opened")
             } catch {
@@ -91,6 +102,7 @@ final class Talk {
         Log.d("talk stop")
         teardown()
         status = .off
+        onEnded?()
     }
 
     private func teardown() {
@@ -100,7 +112,6 @@ final class Talk {
         player.stop()
         engine.stop()
         pendingBuffers = 0
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
     private static func microphoneAllowed() async -> Bool {
@@ -112,10 +123,8 @@ final class Talk {
     // MARK: - Audio
 
     private func configureAudio() throws {
-        let session = AVAudioSession.sharedInstance()
-        // voiceChat mode turns on Apple's echo cancellation; allowBluetoothHFP routes mic + speech through the glasses.
-        try session.setCategory(.playAndRecord, mode: .voiceChat, options: [.allowBluetoothHFP, .defaultToSpeaker])
-        try session.setActive(true)
+        // voiceChat mode turns on Apple's echo cancellation; the shared setup routes mic + speech through the glasses.
+        AudioSetup.activate(voiceChat: true)
 
         try engine.inputNode.setVoiceProcessingEnabled(true)
         if !engine.attachedNodes.contains(player) { engine.attach(player) }
@@ -202,6 +211,7 @@ final class Talk {
                         Log.d("talk socket closed: \(error.localizedDescription)")
                         self.teardown()
                         self.status = .off
+                        self.onEnded?()
                     }
                     return
                 }
@@ -218,6 +228,11 @@ final class Talk {
             let md = e["conversation_initiation_metadata_event"] as? [String: Any]
             Log.d("talk ready: out \(md?["agent_output_audio_format"] ?? "?") in \(md?["user_input_audio_format"] ?? "?")")
             status = .listening
+            if let q = firstQuestion {
+                firstQuestion = nil
+                lastUser = q
+                send(["type": "user_message", "text": q])
+            }
         case "audio":
             let a = e["audio_event"] as? [String: Any]
             if let b64 = a?["audio_base_64"] as? String { play(base64: b64, eventID: a?["event_id"] as? Int ?? 0) }

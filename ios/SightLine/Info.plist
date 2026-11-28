@@ -56,9 +56,11 @@
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>SightLine connects to your glasses over Wi-Fi to see what you see, and can reach a SightLine server on your network.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>SightLine listens when you tap Talk, so you can ask it questions hands-free.</string>
+	<string>SightLine listens for "Michael" and to your questions, so you can talk to it hands-free.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>SightLine reads new photos from your glasses so it can coach you on the room you're looking at.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>SightLine recognises the word "Michael" on your phone to start a conversation.</string>
 	<key>SightLineAppKey</key>
 	<string>$(SIGHTLINE_APP_KEY)</string>
 	<key>UIBackgroundModes</key>

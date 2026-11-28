@@ -60,7 +60,11 @@ final class Glasses {
         var size: CGSize
     }
 
-    private(set) var phase: Phase = .notRegistered { didSet { if phase != oldValue { Log.d("phase \(oldValue) -> \(phase)") } } }
+    private(set) var phase: Phase = .notRegistered {
+        didSet { if phase != oldValue { Log.d("phase \(oldValue) -> \(phase)"); onPhaseChange?(phase) } }
+    }
+    /// Lets the app react to the glasses connecting or going live (auto go-live and greeting).
+    @ObservationIgnored var onPhaseChange: ((Phase) -> Void)?
     private(set) var latestFrame: UIImage?
     /// Frames actually received per second over the last 2 seconds (the SDK lowers it when bandwidth is short).
     private(set) var measuredFPS: Double = 0

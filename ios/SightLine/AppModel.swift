@@ -29,13 +29,56 @@ final class AppModel {
     private var watcher: PhotoWatcher?
     /// Live connection to the Meta glasses camera (Wearables Device Access Toolkit).
     let glasses: Glasses
-    /// Spoken conversation with the SightLine agent.
+    /// Spoken conversation with Michael, the SightLine agent.
     let talk = Talk()
+    /// Listens for "Michael" while no conversation is running.
+    let wake = WakeWord()
+    /// When the glasses connect: go live and have Michael ask what we're cleaning.
+    var autoStart: Bool = UserDefaults.standard.object(forKey: "autoStart") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(autoStart, forKey: "autoStart") }
+    }
+    /// Listen for "Michael" while SightLine is open.
+    var wakeWordOn: Bool = UserDefaults.standard.object(forKey: "wakeWordOn") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(wakeWordOn, forKey: "wakeWordOn"); if wakeWordOn { wake.start() } else { wake.stop() } }
+    }
+    @ObservationIgnored private var autoWentLive = false
+    @ObservationIgnored private var greeted = false
 
     init() {
         Glasses.configure() // must run before any other toolkit call
         glasses = Glasses()
         talk.attach(self)
+        talk.onEnded = { [weak self] in
+            guard let self, self.wakeWordOn else { return }
+            self.wake.start() // back to listening for "Michael"
+        }
+        wake.onWake = { [weak self] rest in self?.startConversation(firstQuestion: rest) }
+        glasses.onPhaseChange = { [weak self] phase in self?.glassesChanged(phase) }
+        if wakeWordOn { wake.start() }
+    }
+
+    /// Start talking to Michael (from the button, the wake word, or the glasses connecting).
+    /// Turns the camera on too, so he can see.
+    func startConversation(firstQuestion: String?) {
+        wake.stop() // free the microphone for the conversation
+        if glasses.phase == .ready { glasses.goLive() }
+        talk.start(firstQuestion: firstQuestion)
+    }
+
+    /// The scripted opening: glasses connect -> go live -> Michael asks what we're cleaning.
+    /// Once per app launch, so pressing Stop doesn't make it start again on its own.
+    private func glassesChanged(_ phase: Glasses.Phase) {
+        guard autoStart else { return }
+        switch phase {
+        case .ready where !autoWentLive:
+            autoWentLive = true
+            glasses.goLive()
+        case .live where !greeted && !talk.active:
+            greeted = true
+            startConversation(firstQuestion: nil)
+        default:
+            break
+        }
     }
 
     /// What the user is looking at for the agent: a fresh glasses photo if live, else the last photo.

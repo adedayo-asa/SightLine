@@ -131,12 +131,20 @@ struct ContentView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             Button { Log.d("tap Talk"); t.toggle() } label: {
-                Label(t.active ? "\(t.status.label)  ·  tap to end" : "Talk to SightLine",
+                Label(t.active ? "Michael: \(t.status.label)  ·  tap to end" : "Talk to Michael",
                       systemImage: t.active ? "waveform" : "mic.fill")
                     .frame(maxWidth: .infinity, minHeight: 44)
             }
             .buttonStyle(.borderedProminent)
             .tint(t.active ? .orange : .blue)
+            if !t.active {
+                if let why = model.wake.unavailable {
+                    Text(why).font(.caption2).foregroundStyle(.secondary)
+                } else if model.wake.listening {
+                    Label("Or just say \u{201C}Michael\u{201D}", systemImage: "ear")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
             if live {
                 HStack(spacing: 10) {
                     Button { Log.d("tap Scan room"); Task { await model.scanLive(.scan) } } label: {
@@ -310,6 +318,10 @@ struct ContentView: View {
                     .disabled(model.glasses.usingMock)
                 } footer: {
                     Text("For testing without real glasses: a fake Ray-Ban Meta whose camera shows a sample room.")
+                }
+                Section("Michael") {
+                    Toggle("Listen for \u{201C}Michael\u{201D}", isOn: $model.wakeWordOn)
+                    Toggle("Greet me when the glasses connect", isOn: $model.autoStart)
                 }
                 Section {
                     DisclosureGroup("Advanced: custom server") {

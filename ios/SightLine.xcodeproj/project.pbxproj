@@ -18,6 +18,7 @@
 		5F294448265F938210AAD2E7 /* Log.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C492A76A083C19FF994B825 /* Log.swift */; };
 		6148782B21F987B47B811EA6 /* MWDATCore in Frameworks */ = {isa = PBXBuildFile; productRef = EAD3B823F0FCC0CB80E4E76B /* MWDATCore */; };
 		AAD6599818003D7573B08769 /* MWDATMockDevice in Frameworks */ = {isa = PBXBuildFile; productRef = 8A3849778D3CB8CAC698B5D5 /* MWDATMockDevice */; };
+		B9EC56BC31A898FF52CBE8CB /* WakeWord.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECF3EDBC0473B69C9C3AEB4B /* WakeWord.swift */; };
 		BED7C303A012FFB456FE4690 /* mock-room.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 104CAEEFF04107F1BEC268B1 /* mock-room.jpg */; };
 		DBA1E87ACAED0E20E35E955F /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4646E9CE9CA7E284C3ECD8D3 /* ContentView.swift */; };
 		F52A4BF58157DEA8FCB4CCCA /* Speaker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59F77AFE21A5CFB0B219702B /* Speaker.swift */; };
@@ -38,6 +39,7 @@
 		95ADBF904F1B50034C09E64A /* Config.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Config.swift; sourceTree = "<group>"; };
 		BD56F2388D63C76678E0742C /* SightLine.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = SightLine.entitlements; sourceTree = "<group>"; };
 		C679BFD4DE07F666327898F1 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
+		ECF3EDBC0473B69C9C3AEB4B /* WakeWord.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WakeWord.swift; sourceTree = "<group>"; };
 		FC05557255B8481E5F8012DB /* mock-room.mp4 */ = {isa = PBXFileReference; path = "mock-room.mp4"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -87,6 +89,7 @@
 				BD56F2388D63C76678E0742C /* SightLine.entitlements */,
 				59F77AFE21A5CFB0B219702B /* Speaker.swift */,
 				4D91A8C9943338D9F4BF5235 /* Talk.swift */,
+				ECF3EDBC0473B69C9C3AEB4B /* WakeWord.swift */,
 				F281622F3EBBC9836AA3D408 /* MockAssets */,
 			);
 			path = SightLine;
@@ -197,6 +200,7 @@
 				264E12DCCFCDA33F393632CC /* PhotoWatcher.swift in Sources */,
 				F52A4BF58157DEA8FCB4CCCA /* Speaker.swift in Sources */,
 				0EA9F2EDDB7F8ED6622C0EEE /* Talk.swift in Sources */,
+				B9EC56BC31A898FF52CBE8CB /* WakeWord.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
