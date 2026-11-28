@@ -1,0 +1,8 @@
+{
+  "toolIds": {
+    "scan_room": "tool_5101m8hck5k6fvdbetgr8d08eghh",
+    "look": "tool_1701m8hck57zesavqsag9mtm6ksk"
+  },
+  "agentId": "agent_7201m8hckpx5fbt9gmhxaxpxyjgx",
+  "llm": "claude-haiku-5-5"
+}
