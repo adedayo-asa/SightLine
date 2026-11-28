@@ -36,10 +36,16 @@ final class AppModel {
     }
 
     /// Scan whatever the glasses are looking at right now: a full-quality still if possible, else the latest frame.
+    /// Anything Reset would clear; when false the button is greyed out so a tap never seems to do nothing.
+    var hasSomethingToReset: Bool { report != nil || photo != nil || !lastClutter.isEmpty || !timings.isEmpty }
+    /// Briefly true after Reset, to show a "Cleared" confirmation.
+    var justReset = false
+
     /// Whether there is an earlier scan to compare against ("Check progress").
     var canCheckProgress: Bool { !lastClutter.isEmpty }
 
     func scanLive(_ mode: Mode) async {
+        Log.d("scanLive \(mode) busy=\(busy) phase=\(glasses.phase)")
         self.mode = mode
         guard let image = await glasses.capture() else {
             error = "No picture from the glasses yet. Make sure they're on and live."
@@ -53,6 +59,7 @@ final class AppModel {
     private var pending: UIImage?
 
     func analyze(_ image: UIImage) async {
+        Log.d("analyze start busy=\(busy)")
         guard !busy else {
             pending = image  // keep only the latest: it's the freshest view of the room
             return
@@ -78,6 +85,7 @@ final class AppModel {
             }
             timings = res.timingsMs
             roundTripMs = Int(Date().timeIntervalSince(start) * 1000)
+            Log.d("analyze done in \(roundTripMs ?? -1) ms")
             speaker.play(base64: res.audioBase64, fallbackText: res.uiData.spokenResponse)
             // After a first scan, the next photo is naturally a "how did I do" check.
             if mode == .scan, !res.uiData.clutterItems.isEmpty { mode = .compare }
@@ -86,6 +94,7 @@ final class AppModel {
             self.error = "This build of SightLine is missing its app key. Rebuild with ios/Secrets.xcconfig."
             speaker.say("I can't connect right now.")
         } catch {
+            Log.d("analyze failed: \(error)")
             self.error = usingCloud
                 ? "Couldn't reach SightLine. Check your internet connection. \(error.localizedDescription)"
                 : "Couldn't reach the server at \(serverURL). \(error.localizedDescription)"
@@ -114,6 +123,7 @@ final class AppModel {
     }
 
     func reset() {
+        Log.d("reset")
         speaker.stop()
         report = nil
         photo = nil
@@ -127,5 +137,7 @@ final class AppModel {
         glasses.error = nil
         let server = serverURL, token = token
         Task { await API.reset(server: server, token: token) } // the cloud keeps no state; this is for the laptop server
+        justReset = true
+        Task { try? await Task.sleep(for: .seconds(2)); justReset = false }
     }
 }

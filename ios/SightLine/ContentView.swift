@@ -41,7 +41,12 @@ struct ContentView: View {
                 }
                 .padding()
             }
+            // Diagnostic: log every touch on the screen, to tell "touch never arrived" from "button didn't fire".
+            .simultaneousGesture(SpatialTapGesture().onEnded { Log.d("screen touch at \(Int($0.location.x)),\(Int($0.location.y))") })
             .navigationTitle("SightLine")
+            .navigationBarTitleDisplayMode(.inline)
+            // Live controls are pinned to the bottom so they're never scrolled under the top bar.
+            .safeAreaInset(edge: .bottom) { liveBar }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { showSettings = true } label: { Image(systemName: "gearshape") }
@@ -69,9 +74,6 @@ struct ContentView: View {
                     .font(.headline)
                     .foregroundStyle(g.phase == .live ? .green : .primary)
                 Spacer()
-                if g.phase == .live || g.phase == .paused || g.phase == .connecting {
-                    Button("Stop") { g.stopLive() }.buttonStyle(.bordered)
-                }
             }
             // Its own view, so 15 frames a second redraw only the preview and not the buttons around it.
             LivePreview(glasses: g)
@@ -101,19 +103,8 @@ struct ContentView: View {
             case .connecting:
                 ProgressView("Connecting to the glasses camera…")
             case .live:
-                HStack {
-                    Button { Task { await model.scanLive(.scan) } } label: {
-                        Label("Scan room", systemImage: "viewfinder").frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent).tint(.green)
-                    Button { Task { await model.scanLive(.compare) } } label: {
-                        Label("Check progress", systemImage: "checkmark.circle").frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.bordered).tint(.green)
-                    .disabled(!model.canCheckProgress)
-                }
-                .disabled(model.busy)
-                if model.busy { ProgressView("Looking…").frame(maxWidth: .infinity) }
+                Text("Use the buttons at the bottom to scan or stop.")
+                    .font(.caption).foregroundStyle(.secondary)
             case .paused:
                 Text("Paused from the glasses. Tap the touchpad to resume.")
                     .font(.subheadline).foregroundStyle(.secondary)
@@ -121,6 +112,34 @@ struct ContentView: View {
         }
         .padding(14)
         .background(.background.secondary, in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    /// Bottom bar while the glasses are live (or connecting/paused): scan, check progress, stop.
+    @ViewBuilder private var liveBar: some View {
+        let g = model.glasses
+        if g.phase == .live || g.phase == .paused || g.phase == .connecting {
+            VStack(spacing: 8) {
+                if model.busy { ProgressView("Looking…") }
+                HStack(spacing: 10) {
+                    Button { Log.d("tap Scan room"); Task { await model.scanLive(.scan) } } label: {
+                        Label("Scan", systemImage: "viewfinder").frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(.borderedProminent).tint(.green)
+                    .disabled(model.busy || g.phase != .live)
+                    Button { Log.d("tap Check progress"); Task { await model.scanLive(.compare) } } label: {
+                        Label("Progress", systemImage: "checkmark.circle").frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(.bordered).tint(.green)
+                    .disabled(model.busy || g.phase != .live || !model.canCheckProgress)
+                    Button(role: .destructive) { Log.d("tap Stop"); g.stopLive() } label: {
+                        Label("Stop", systemImage: "stop.fill").frame(minWidth: 70, minHeight: 44)
+                    }
+                    .buttonStyle(.bordered)
+                }
+            }
+            .padding(.horizontal).padding(.vertical, 10)
+            .background(.regularMaterial)
+        }
     }
 
     /// The stream quality is always automatic; show what it picked and why.
@@ -161,10 +180,12 @@ struct ContentView: View {
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
-                Button { model.reset() } label: {
-                    Label("Reset", systemImage: "arrow.counterclockwise")
+                Button { Log.d("tap Reset"); model.reset() } label: {
+                    Label(model.justReset ? "Cleared" : "Reset",
+                          systemImage: model.justReset ? "checkmark" : "arrow.counterclockwise")
                 }
                 .buttonStyle(.bordered)
+                .disabled(!model.hasSomethingToReset && !model.justReset)
             }
         }
     }

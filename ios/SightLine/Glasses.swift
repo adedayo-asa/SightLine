@@ -60,14 +60,14 @@ final class Glasses {
         var size: CGSize
     }
 
-    private(set) var phase: Phase = .notRegistered
+    private(set) var phase: Phase = .notRegistered { didSet { if phase != oldValue { Log.d("phase \(oldValue) -> \(phase)") } } }
     private(set) var latestFrame: UIImage?
     /// Frames actually received per second over the last 2 seconds (the SDK lowers it when bandwidth is short).
     private(set) var measuredFPS: Double = 0
     private(set) var lastCapture: CaptureInfo?
     /// What the stream is set to right now. Always chosen automatically from head movement,
     /// connection health and glasses heat/battery (see evaluateAuto).
-    private(set) var activeQuality: Quality = .smooth
+    private(set) var activeQuality: Quality = UserDefaults.standard.bool(forKey: "glassesLinkLimited") ? .light : .smooth
     /// Why Auto chose the current quality, shown under the slider.
     private(set) var autoReason = ""
     /// How much the view changed between frames (0 = identical, 255 = completely different).
@@ -91,7 +91,7 @@ final class Glasses {
     @ObservationIgnored private var lastThumb: [UInt8]?
     @ObservationIgnored private var strugglingSince: Date?
     @ObservationIgnored private var constrainedUntil = Date.distantPast
-    @ObservationIgnored private var linkLimited = false
+    @ObservationIgnored private var linkLimited = UserDefaults.standard.bool(forKey: "glassesLinkLimited")
     @ObservationIgnored private var restarting = false
     @ObservationIgnored private var recoveries: [Date] = []
     @ObservationIgnored private var cameraStartedAt = Date.distantPast
@@ -147,6 +147,7 @@ final class Glasses {
     // MARK: - Live stream
 
     func goLive() {
+        Log.d("goLive")
         guard session == nil, phase != .connecting else { return }
         error = nil
         phase = .connecting
@@ -182,6 +183,7 @@ final class Glasses {
     }
 
     func stopLive() {
+        Log.d("stopLive (session \(session != nil), camera \(camera != nil))")
         let cam = camera, s = session
         teardown() // clear state first so nothing that arrives during shutdown is shown
         cam?.stop()
@@ -191,6 +193,7 @@ final class Glasses {
     func clearLastCapture() { lastCapture = nil }
 
     private func sessionChanged(_ state: DeviceSessionState) async {
+        Log.d("session state \(state)")
         switch state {
         case .started:
             if camera == nil { await startCamera() } else if phase == .paused { phase = .live }
@@ -228,6 +231,7 @@ final class Glasses {
                 Task { @MainActor in
                     // A restarted camera's old stream can still report "stopped" after the new one is up.
                     guard let self, let current = self.camera?.stream, ObjectIdentifier(current) == streamID else { return }
+                    Log.d("stream state \(state)")
                     switch state {
                     case .streaming: self.phase = .live
                     case .paused: self.phase = .paused
@@ -324,7 +328,8 @@ final class Glasses {
         let now = Date()
         guard force || now.timeIntervalSince(lastEval) > 0.5 else { return }
         lastEval = now
-        guard camera != nil, !restarting, phase == .live, now.timeIntervalSince(cameraStartedAt) > 5 else { return }
+        guard camera != nil, !restarting, photoWaiter == nil, phase == .live,
+              now.timeIntervalSince(cameraStartedAt) > 5 else { return }
 
         if !linkLimited, activeQuality == .smooth {
             let struggling = measuredFPS < Double(activeQuality.fps) * 0.6
@@ -333,21 +338,28 @@ final class Glasses {
             if let since = strugglingSince, now.timeIntervalSince(since) > 3 { linkLimited = true }
         }
 
-        let target: Quality
-        if now < constrainedUntil {
-            target = .balanced; autoReason = "the glasses are hot or low on battery"
-        } else if linkLimited {
-            target = .light; autoReason = "the Bluetooth link can't keep up at full resolution"
-        } else {
-            target = .smooth; autoReason = "the connection is healthy"
+        if linkLimited, !UserDefaults.standard.bool(forKey: "glassesLinkLimited") {
+            UserDefaults.standard.set(true, forKey: "glassesLinkLimited")
         }
+
+        let target: Quality
+        let reason: String
+        if now < constrainedUntil {
+            target = .balanced; reason = "the glasses are hot or low on battery"
+        } else if linkLimited {
+            target = .light; reason = "the Bluetooth link can't keep up at full resolution"
+        } else {
+            target = .smooth; reason = "the connection is healthy"
+        }
+        if autoReason != reason { autoReason = reason } // only touch observed state when it changes
         if target != activeQuality, force || now.timeIntervalSince(lastSwitch) >= 30 {
-            apply(target, reason: autoReason)
+            apply(target, reason: reason)
         }
     }
 
     /// Reconnect the camera after a stream error, at most twice a minute; after that, report it.
     private func recover(from err: StreamError) {
+        Log.d("recover from \(err)")
         let now = Date()
         recoveries.removeAll { now.timeIntervalSince($0) > 60 }
         guard recoveries.count < 2 else {
@@ -370,6 +382,7 @@ final class Glasses {
 
     /// Changing quality while live: drop the camera and add a new one with the new settings.
     private func restartCamera() {
+        Log.d("restartCamera")
         guard let old = camera, !restarting else { return }
         restarting = true
         let oldStream = old.stream
@@ -430,8 +443,9 @@ final class Glasses {
         lastThumb = nil
         motion = 0
         strugglingSince = nil
-        linkLimited = false
-        activeQuality = .smooth
+        // If this phone's link couldn't carry full resolution before, start at Light so there's no restart.
+        linkLimited = UserDefaults.standard.bool(forKey: "glassesLinkLimited")
+        activeQuality = linkLimited ? .light : .smooth
         autoReason = ""
         recomputePhase()
     }
