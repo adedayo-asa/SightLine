@@ -13,7 +13,7 @@ Glasses shutter → Meta AI app auto-import → camera roll
 
 ## Layout
 
-- `worker/` — the production backend, a Cloudflare Worker at `https://sightline.sightline-worker.workers.dev`. API keys are Worker secrets; the app has the URL and app key built in (`ios/SightLine/Config.swift`), so users set up nothing.
+- `worker/` — the production backend, a Cloudflare Worker at `https://sightline.sightline-worker.workers.dev`. API keys are Worker secrets; the app has the URL built in (`ios/SightLine/Config.swift`) and the app key from the git-ignored `ios/Secrets.xcconfig`, so users set up nothing.
 - `server/` — the same API in FastAPI, for local development or as a fallback (Settings → Advanced in the app).
 - `ios/` — SwiftUI app (iOS 17+). Project generated from `ios/project.yml` with XcodeGen.
 

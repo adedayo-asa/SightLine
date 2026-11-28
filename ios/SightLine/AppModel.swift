@@ -28,12 +28,24 @@ final class AppModel {
     private let speaker = Speaker()
     private var watcher: PhotoWatcher?
 
+    /// The newest photo that arrived while a scan was running; analyzed as soon as that scan finishes.
+    private var pending: UIImage?
+
     func analyze(_ image: UIImage) async {
-        guard !busy else { return }
+        guard !busy else {
+            pending = image  // keep only the latest: it's the freshest view of the room
+            return
+        }
         busy = true
         error = nil
         photo = image
-        defer { busy = false }
+        defer {
+            busy = false
+            if let next = pending {
+                pending = nil
+                Task { await analyze(next) }
+            }
+        }
 
         let start = Date()
         do {
@@ -48,6 +60,10 @@ final class AppModel {
             speaker.play(base64: res.audioBase64, fallbackText: res.uiData.spokenResponse)
             // After a first scan, the next photo is naturally a "how did I do" check.
             if mode == .scan, !res.uiData.clutterItems.isEmpty { mode = .compare }
+        } catch APIError.badToken where usingCloud {
+            // Only a build without ios/Secrets.xcconfig (or a stale key) gets here; there's nothing to fix in Settings.
+            self.error = "This build of SightLine is missing its app key. Rebuild with ios/Secrets.xcconfig."
+            speaker.say("I can't connect right now.")
         } catch {
             self.error = usingCloud
                 ? "Couldn't reach SightLine. Check your internet connection. \(error.localizedDescription)"

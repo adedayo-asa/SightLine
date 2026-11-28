@@ -87,6 +87,7 @@ app = FastAPI(title="SightLine")
 claude = None if MOCK else anthropic.AsyncAnthropic()
 http = httpx.AsyncClient(timeout=10)
 last_report: RoomReport | None = None  # in-memory, single user: enough for a demo
+_warm_up_task: asyncio.Task | None = None  # held so the event loop can't garbage-collect it
 
 
 def normalize_image(raw: bytes) -> bytes:
@@ -180,7 +181,8 @@ async def warm_up():
         except Exception as e:
             log.warning("warm-up failed (check ANTHROPIC_API_KEY / credits): %s", e)
 
-    asyncio.create_task(run())
+    global _warm_up_task
+    _warm_up_task = asyncio.create_task(run())
 
 
 @app.get("/health")

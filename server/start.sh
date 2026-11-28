@@ -10,6 +10,7 @@ cd "$(dirname "$0")"
 
 # Create an access token once and keep it in .env, so the app only needs it pasted one time.
 if ! grep -q '^SIGHTLINE_TOKEN=' .env; then
+  [ -n "$(tail -c1 .env)" ] && echo >> .env  # don't glue the token onto a last line with no newline
   echo "SIGHTLINE_TOKEN=$(python3 -c 'import secrets; print(secrets.token_urlsafe(18))')" >> .env
 fi
 

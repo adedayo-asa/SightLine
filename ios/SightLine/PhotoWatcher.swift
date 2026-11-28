@@ -32,6 +32,11 @@ final class PhotoWatcher: NSObject, PHPhotoLibraryChangeObserver {
     }
 
     func photoLibraryDidChange(_ change: PHChange) {
+        // Photos calls this on a background queue; `fetch` is otherwise touched on the main thread.
+        DispatchQueue.main.async { [weak self] in self?.handle(change) }
+    }
+
+    private func handle(_ change: PHChange) {
         guard let current = fetch, let details = change.changeDetails(for: current) else { return }
         fetch = details.fetchResultAfterChanges
         let inserted = details.insertedObjects
