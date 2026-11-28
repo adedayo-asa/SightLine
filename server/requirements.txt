@@ -1,0 +1,6 @@
+fastapi
+uvicorn[standard]
+python-multipart
+anthropic>=2.14
+httpx
+pillow
