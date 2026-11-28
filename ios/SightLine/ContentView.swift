@@ -156,12 +156,9 @@ struct ContentView: View {
         @Bindable var model = model
         return NavigationStack {
             Form {
-                Section("Server") {
-                    TextField("https://….trycloudflare.com", text: $model.serverURL)
-                        .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    TextField("Access token", text: $model.token)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .font(.body.monospaced())
+                Section {
+                    Label(model.usingCloud ? "Using SightLine Cloud" : "Using custom server",
+                          systemImage: model.usingCloud ? "cloud.fill" : "laptopcomputer")
                 }
                 Section {
                     Button(checking ? "Testing…" : "Test connection") {
@@ -175,8 +172,15 @@ struct ContentView: View {
                     if let checkResult { Text(checkResult).font(.footnote) }
                 }
                 Section {
-                    Text("Paste the https URL and token that start.sh prints on your laptop. Works over cellular or any Wi-Fi. On the same network you can also use http://<laptop-ip>:8000.")
-                        .font(.footnote).foregroundStyle(.secondary)
+                    DisclosureGroup("Advanced: custom server") {
+                        TextField("Server URL (blank = cloud)", text: $model.customServerURL)
+                            .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        TextField("Access token", text: $model.customToken)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                            .font(.body.monospaced())
+                        Text("Only for testing against the laptop server from start.sh. Leave the URL blank to use SightLine Cloud.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                 }
             }
             .navigationTitle("Settings")

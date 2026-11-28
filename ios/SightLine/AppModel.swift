@@ -5,12 +5,17 @@ import SwiftUI
 final class AppModel {
     enum Mode: String, CaseIterable { case scan, compare }
 
-    var serverURL: String = UserDefaults.standard.string(forKey: "serverURL") ?? "http://172.20.10.2:8000" {
-        didSet { UserDefaults.standard.set(serverURL, forKey: "serverURL") }
+    /// Optional overrides for testing against the laptop server (start.sh). Empty means use the built-in cloud backend.
+    var customServerURL: String = UserDefaults.standard.string(forKey: "customServerURL") ?? "" {
+        didSet { UserDefaults.standard.set(customServerURL, forKey: "customServerURL") }
     }
-    var token: String = UserDefaults.standard.string(forKey: "token") ?? "" {
-        didSet { UserDefaults.standard.set(token, forKey: "token") }
+    var customToken: String = UserDefaults.standard.string(forKey: "customToken") ?? "" {
+        didSet { UserDefaults.standard.set(customToken, forKey: "customToken") }
     }
+    var serverURL: String { API.clean(customServerURL).isEmpty ? Config.serverURL : customServerURL }
+    var token: String { API.clean(customServerURL).isEmpty ? Config.appKey : customToken }
+    var usingCloud: Bool { API.clean(customServerURL).isEmpty }
+    private var lastClutter: [String] = []
     var mode: Mode = .scan
     var photo: UIImage?
     var report: Report?
@@ -32,15 +37,21 @@ final class AppModel {
 
         let start = Date()
         do {
-            let res = try await API.analyze(image: image, mode: mode.rawValue, server: serverURL, token: token)
+            let res = try await API.analyze(image: image, mode: mode.rawValue, previous: lastClutter,
+                                            server: serverURL, token: token)
             report = res.uiData
+            if !res.uiData.clutterItems.isEmpty || !res.uiData.clearedItems.isEmpty {
+                lastClutter = res.uiData.clutterItems
+            }
             timings = res.timingsMs
             roundTripMs = Int(Date().timeIntervalSince(start) * 1000)
             speaker.play(base64: res.audioBase64, fallbackText: res.uiData.spokenResponse)
             // After a first scan, the next photo is naturally a "how did I do" check.
             if mode == .scan, !res.uiData.clutterItems.isEmpty { mode = .compare }
         } catch {
-            self.error = "Couldn't reach the server at \(serverURL). \(error.localizedDescription)"
+            self.error = usingCloud
+                ? "Couldn't reach SightLine. Check your internet connection. \(error.localizedDescription)"
+                : "Couldn't reach the server at \(serverURL). \(error.localizedDescription)"
             speaker.say("I can't reach the server right now.")
         }
     }
@@ -71,6 +82,7 @@ final class AppModel {
         timings = [:]
         roundTripMs = nil
         mode = .scan
+        lastClutter = []
         await API.reset(server: serverURL, token: token)
     }
 }

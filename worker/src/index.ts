@@ -1,0 +1,174 @@
+/**
+ * SightLine backend on Cloudflare Workers: room photo -> Claude (structured JSON) -> ElevenLabs MP3.
+ * Same API as server/main.py, so the app can talk to either. Keys live in Worker secrets, never in the app.
+ *
+ * POST /analyze  multipart: image (JPEG), mode ("scan" | "compare"), previous (JSON array of earlier clutter items)
+ * GET  /check    confirms the app key
+ * GET  /health
+ */
+import Anthropic from "@anthropic-ai/sdk";
+import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
+import { z } from "zod";
+
+export interface Env {
+  ANTHROPIC_API_KEY: string;
+  ELEVENLABS_API_KEY?: string;
+  APP_KEY: string; // shared with the app build; stops strangers who find the URL from spending your credits
+  MODEL?: string;
+  EFFORT?: string;
+  VOICE_ID?: string;
+  MOCK?: string;
+}
+
+const SYSTEM_PROMPT = `You are SightLine, a spatial organization and atmosphere coach speaking through smart glasses.
+The user is standing in a room and has just taken a photo from their point of view.
+
+Speed matters more than completeness: the user is waiting in silence for your answer.
+
+- clutter_items: the 3 biggest sources of visual clutter, at most 3, each 2-6 words with a location
+  ("papers on the right floor").
+- quick_actions: exactly 2 placement instructions, most impactful first, each under 12 words. Use
+  relative spatial cues as seen in the photo ("left corner", "under the desk"); never guess measurements.
+- scent_profile: a 2-3 word scent pairing. scent_reason: one short sentence (under 20 words) citing
+  cues you can actually see (materials, colours, light, plants).
+- spoken_response: read aloud in the user's ear. Two short conversational sentences, 30 words or fewer
+  in total: what to move first, then the scent. No lists, no emoji, no markdown.
+
+If the photo is too dark, blurry or doesn't show a room, say so briefly in spoken_response and leave
+the lists empty.`;
+
+const comparePrompt = (previous: string[]) => `This is a follow-up photo of the same space. Before, these items were flagged as clutter:
+${previous.map((i) => `- ${i}`).join("\n")}
+
+Fill cleared_items with the flagged items that are now gone or tidied, and clutter_items with what
+still needs attention (flagged leftovers first, then anything new). spoken_response should open with
+progress, e.g. "Nice, two of three cleared", then name the next thing to fix.`;
+
+const RoomReport = z.object({
+  clutter_items: z.array(z.string()),
+  quick_actions: z.array(z.string()),
+  scent_profile: z.string(),
+  scent_reason: z.string(),
+  spoken_response: z.string(),
+  cleared_items: z.array(z.string()),
+});
+type RoomReport = z.infer<typeof RoomReport>;
+
+const FALLBACK: RoomReport = {
+  clutter_items: [], quick_actions: [], scent_profile: "", scent_reason: "", cleared_items: [],
+  spoken_response: "I couldn't get a clear look at the room. Try another photo from a step further back.",
+};
+
+const MOCK_REPORT: RoomReport = {
+  clutter_items: ["cable pile under the desk", "mugs on the left of the desk", "clothes on the chair"],
+  quick_actions: ["Bundle the cables under the desk into the drawer", "Take both mugs to the kitchen"],
+  scent_profile: "Cedarwood & Bergamot",
+  scent_reason: "Warm wood desk and low lamp light suit a grounded, citrus-bright scent.",
+  spoken_response: "Start with the cable pile under the desk, then clear those two mugs. For this warm wood corner, try cedarwood and bergamot.",
+  cleared_items: [],
+};
+
+function toBase64(bytes: Uint8Array): string {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
+}
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+}
+
+function authorized(req: Request, env: Env): boolean {
+  const sent = (req.headers.get("x-sightline-token") ?? "").trim();
+  const expected = (env.APP_KEY ?? "").trim();
+  if (!expected) return false; // fail closed if the secret was never set
+  if (sent.length !== expected.length) return false;
+  let diff = 0;
+  for (let i = 0; i < sent.length; i++) diff |= sent.charCodeAt(i) ^ expected.charCodeAt(i);
+  return diff === 0;
+}
+
+async function askClaude(env: Env, jpeg: Uint8Array, mode: string, previous: string[]): Promise<RoomReport> {
+  if (env.MOCK === "1") return MOCK_REPORT;
+  const model = env.MODEL || "claude-haiku-5-5";
+  // Thinking adds seconds and this task doesn't need it. Haiku accepts "disabled"; Sonnet 5.5 uses "between_tools".
+  const thinking = model.startsWith("claude-haiku")
+    ? ({ type: "disabled" } as const)
+    : model === "claude-sonnet-5-5"
+      ? ({ type: "between_tools" } as const)
+      : undefined;
+
+  const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
+  const resp = await client.messages.parse({
+    model,
+    max_tokens: 1024,
+    ...(thinking ? { thinking } : {}),
+    system: SYSTEM_PROMPT,
+    messages: [{
+      role: "user",
+      content: [
+        { type: "image", source: { type: "base64", media_type: "image/jpeg", data: toBase64(jpeg) } },
+        { type: "text", text: mode === "compare" && previous.length ? comparePrompt(previous) : "Analyze this space and guide me." },
+      ],
+    }],
+    output_config: { effort: (env.EFFORT || "low") as "low", format: zodOutputFormat(RoomReport) },
+  } as Parameters<typeof client.messages.parse>[0]);
+
+  if (resp.stop_reason === "refusal" || !resp.parsed_output) {
+    throw new Error(`no parsed output (stop_reason=${resp.stop_reason})`);
+  }
+  return resp.parsed_output as RoomReport;
+}
+
+async function speak(env: Env, text: string): Promise<string | null> {
+  if (env.MOCK === "1" || !env.ELEVENLABS_API_KEY) return null; // app falls back to on-device speech
+  const voice = env.VOICE_ID || "JBFqnCBsd6RMkjVDRZzb";
+  const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voice}?output_format=mp3_44100_128`, {
+    method: "POST",
+    headers: { "xi-api-key": env.ELEVENLABS_API_KEY, "content-type": "application/json" },
+    body: JSON.stringify({ text, model_id: "eleven_flash_v2_5" }),
+  });
+  if (!r.ok) throw new Error(`ElevenLabs ${r.status}: ${(await r.text()).slice(0, 200)}`);
+  return toBase64(new Uint8Array(await r.arrayBuffer()));
+}
+
+async function analyze(req: Request, env: Env): Promise<Response> {
+  const t0 = Date.now();
+  const timings: Record<string, number> = {};
+  const form = await req.formData();
+  const image = form.get("image");
+  const mode = String(form.get("mode") ?? "scan");
+  let previous: string[] = [];
+  try { previous = JSON.parse(String(form.get("previous") ?? "[]")); } catch { /* ignore bad input */ }
+
+  let report = FALLBACK;
+  let t = Date.now();
+  try {
+    if (!image || typeof image === "string") throw new Error("missing image");
+    report = await askClaude(env, new Uint8Array(await image.arrayBuffer()), mode, previous);
+    timings.claude = Date.now() - t;
+  } catch (e) {
+    console.error("analysis failed:", e); // visible with `npx wrangler tail`
+  }
+
+  t = Date.now();
+  let audio: string | null = null;
+  try { audio = await speak(env, report.spoken_response); } catch (e) { console.warn("tts failed:", e); }
+  timings.tts = Date.now() - t;
+  timings.total = Date.now() - t0;
+  console.log(`mode=${mode} timings=${JSON.stringify(timings)}`);
+
+  return json({ ui_data: report, audio_base64: audio, timings_ms: timings, mode });
+}
+
+export default {
+  async fetch(req: Request, env: Env): Promise<Response> {
+    const { pathname } = new URL(req.url);
+    if (pathname === "/health") return json({ ok: true, mock: env.MOCK === "1", model: env.MODEL || "claude-haiku-5-5" });
+    if (!authorized(req, env)) return json({ detail: "missing or wrong X-SightLine-Token" }, 401);
+    if (pathname === "/check") return json({ ok: true });
+    if (pathname === "/reset") return json({ ok: true }); // state lives in the app now; kept for API parity
+    if (pathname === "/analyze" && req.method === "POST") return analyze(req, env);
+    return json({ detail: "not found" }, 404);
+  },
+};

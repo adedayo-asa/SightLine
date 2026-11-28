@@ -37,7 +37,7 @@ enum API {
         return resized.jpegData(compressionQuality: 0.8)
     }
 
-    static func analyze(image: UIImage, mode: String, server: String, token: String) async throws -> AnalyzeResponse {
+    static func analyze(image: UIImage, mode: String, previous: [String], server: String, token: String) async throws -> AnalyzeResponse {
         guard let url = URL(string: server.trimmingCharacters(in: .whitespaces))?.appending(path: "analyze") else {
             throw URLError(.badURL)
         }
@@ -47,6 +47,9 @@ enum API {
         var body = Data()
         func add(_ s: String) { body.append(Data(s.utf8)) }
         add("--\(boundary)\r\nContent-Disposition: form-data; name=\"mode\"\r\n\r\n\(mode)\r\n")
+        // The cloud backend is stateless, so the app sends the last scan's clutter list for "Check progress".
+        let previousJSON = String(data: (try? JSONEncoder().encode(previous)) ?? Data("[]".utf8), encoding: .utf8) ?? "[]"
+        add("--\(boundary)\r\nContent-Disposition: form-data; name=\"previous\"\r\n\r\n\(previousJSON)\r\n")
         add("--\(boundary)\r\nContent-Disposition: form-data; name=\"image\"; filename=\"frame.jpg\"\r\n")
         add("Content-Type: image/jpeg\r\n\r\n")
         body.append(jpeg)

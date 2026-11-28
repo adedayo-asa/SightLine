@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		19993A514BE614443BC75359 /* Config.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95ADBF904F1B50034C09E64A /* Config.swift */; };
 		264E12DCCFCDA33F393632CC /* PhotoWatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82213F17E42FE488E51E3EF5 /* PhotoWatcher.swift */; };
 		2FF88709F12BC4E90CA40E49 /* API.swift in Sources */ = {isa = PBXBuildFile; fileRef = 477CF416A7D792688749A948 /* API.swift */; };
 		4E37AA6E571FCD0404EEC195 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C679BFD4DE07F666327898F1 /* AppModel.swift */; };
@@ -19,8 +20,9 @@
 		4646E9CE9CA7E284C3ECD8D3 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		477CF416A7D792688749A948 /* API.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = API.swift; sourceTree = "<group>"; };
 		59F77AFE21A5CFB0B219702B /* Speaker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Speaker.swift; sourceTree = "<group>"; };
-		6D031ABD9401BF5F96E1C324 /* SightLine.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = SightLine.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		6D031ABD9401BF5F96E1C324 /* SightLine.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = SightLine.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		82213F17E42FE488E51E3EF5 /* PhotoWatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoWatcher.swift; sourceTree = "<group>"; };
+		95ADBF904F1B50034C09E64A /* Config.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Config.swift; sourceTree = "<group>"; };
 		C679BFD4DE07F666327898F1 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -38,6 +40,7 @@
 			children = (
 				477CF416A7D792688749A948 /* API.swift */,
 				C679BFD4DE07F666327898F1 /* AppModel.swift */,
+				95ADBF904F1B50034C09E64A /* Config.swift */,
 				4646E9CE9CA7E284C3ECD8D3 /* ContentView.swift */,
 				45D3877BBD59607FAFF4B7F4 /* Info.plist */,
 				82213F17E42FE488E51E3EF5 /* PhotoWatcher.swift */,
@@ -81,9 +84,10 @@
 			isa = PBXProject;
 			attributes = {
 				BuildIndependentTargetsInParallel = YES;
-				LastUpgradeCheck = 2700;
+				LastUpgradeCheck = 1600;
 				TargetAttributes = {
 					999EA26FF548D46CD61B8A86 = {
+						DevelopmentTeam = UPBR9MSMN3;
 						ProvisioningStyle = Automatic;
 					};
 				};
@@ -114,6 +118,7 @@
 			files = (
 				2FF88709F12BC4E90CA40E49 /* API.swift in Sources */,
 				4E37AA6E571FCD0404EEC195 /* AppModel.swift in Sources */,
+				19993A514BE614443BC75359 /* Config.swift in Sources */,
 				DBA1E87ACAED0E20E35E955F /* ContentView.swift in Sources */,
 				264E12DCCFCDA33F393632CC /* PhotoWatcher.swift in Sources */,
 				F52A4BF58157DEA8FCB4CCCA /* Speaker.swift in Sources */,

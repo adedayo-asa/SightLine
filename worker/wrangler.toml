@@ -1,0 +1,12 @@
+name = "sightline"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+
+[observability]
+enabled = true
+
+# Secrets (set with `npx wrangler secret put NAME`, never committed):
+#   ANTHROPIC_API_KEY, ELEVENLABS_API_KEY, APP_KEY
+[vars]
+MODEL = "claude-haiku-5-5"
+EFFORT = "low"
