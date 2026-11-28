@@ -27,6 +27,22 @@ final class AppModel {
 
     private let speaker = Speaker()
     private var watcher: PhotoWatcher?
+    /// Live connection to the Meta glasses camera (Wearables Device Access Toolkit).
+    let glasses: Glasses
+
+    init() {
+        Glasses.configure() // must run before any other toolkit call
+        glasses = Glasses()
+    }
+
+    /// Scan whatever the glasses are looking at right now: a full-quality still if possible, else the latest frame.
+    func scanLive() async {
+        guard let image = await glasses.capture() else {
+            error = "No picture from the glasses yet. Make sure they're on and live."
+            return
+        }
+        await analyze(image)
+    }
 
     /// The newest photo that arrived while a scan was running; analyzed as soon as that scan finishes.
     private var pending: UIImage?

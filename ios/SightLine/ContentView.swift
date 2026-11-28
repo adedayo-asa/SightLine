@@ -5,7 +5,11 @@ import SwiftUI
 struct SightLineApp: App {
     @State private var model = AppModel()
     var body: some Scene {
-        WindowGroup { ContentView().environment(model) }
+        WindowGroup {
+            ContentView()
+                .environment(model)
+                .onOpenURL { url in _ = Glasses.handle(url) } // Meta AI registration/permission callbacks
+        }
     }
 }
 
@@ -21,6 +25,10 @@ struct ContentView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
+                    liveCard
+                    if let gError = model.glasses.error {
+                        Label(gError, systemImage: "eyeglasses").font(.footnote).foregroundStyle(.red)
+                    }
                     controls
                     if let error = model.error {
                         Label(error, systemImage: "exclamationmark.triangle.fill")
@@ -49,6 +57,69 @@ struct ContentView: View {
                     pick = nil
                 }
             }
+        }
+    }
+
+    /// Live view from the glasses camera, and the button that scans what the wearer is looking at.
+    private var liveCard: some View {
+        let g = model.glasses
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label(liveTitle(g), systemImage: g.phase == .live ? "dot.radiowaves.left.and.right" : "eyeglasses")
+                    .font(.headline)
+                    .foregroundStyle(g.phase == .live ? .green : .primary)
+                Spacer()
+                if g.phase == .live || g.phase == .paused || g.phase == .connecting {
+                    Button("Stop") { g.stopLive() }.buttonStyle(.bordered)
+                }
+            }
+            if let frame = g.latestFrame {
+                // Overlay on a fixed-size box so a wide frame can't widen the whole screen.
+                Color.clear
+                    .frame(maxWidth: .infinity).frame(height: 260)
+                    .overlay { Image(uiImage: frame).resizable().scaledToFill() }
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+            }
+            switch g.phase {
+            case .notRegistered:
+                Button { g.register() } label: {
+                    Label("Connect glasses", systemImage: "link").frame(maxWidth: .infinity)
+                }.buttonStyle(.borderedProminent)
+                Text("Opens the Meta AI app so you can let SightLine use your glasses. Turn on Developer Mode there first.")
+                    .font(.caption).foregroundStyle(.secondary)
+            case .registering:
+                ProgressView("Waiting for Meta AI…")
+            case .noGlasses:
+                Text("SightLine is connected to Meta AI. Put your glasses on and open the arms to go live.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            case .ready:
+                Button { g.goLive() } label: {
+                    Label("Go live", systemImage: "video.fill").frame(maxWidth: .infinity)
+                }.buttonStyle(.borderedProminent)
+            case .connecting:
+                ProgressView("Connecting to the glasses camera…")
+            case .live:
+                Button { Task { await model.scanLive() } } label: {
+                    Label("Scan what I see", systemImage: "viewfinder").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent).tint(.green)
+                .disabled(model.busy)
+            case .paused:
+                Text("Paused from the glasses. Tap the touchpad to resume.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
+        }
+        .padding(14)
+        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private func liveTitle(_ g: Glasses) -> String {
+        switch g.phase {
+        case .live: return "Live from \(g.deviceName ?? "your glasses")"
+        case .paused: return "Paused"
+        case .connecting: return "Connecting"
+        case .ready, .noGlasses: return g.deviceName ?? "Glasses"
+        default: return "Glasses"
         }
     }
 
@@ -170,6 +241,14 @@ struct ContentView: View {
                     }
                     .disabled(checking)
                     if let checkResult { Text(checkResult).font(.footnote) }
+                }
+                Section {
+                    Button(model.glasses.usingMock ? "Simulated glasses on" : "Use simulated glasses") {
+                        model.glasses.useMockGlasses()
+                    }
+                    .disabled(model.glasses.usingMock)
+                } footer: {
+                    Text("For testing without real glasses: a fake Ray-Ban Meta whose camera shows a sample room.")
                 }
                 Section {
                     DisclosureGroup("Advanced: custom server") {
