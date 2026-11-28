@@ -111,7 +111,7 @@ const agent = {
   },
   platform_settings: {
     auth: { enable_auth: true }, // conversations need a token from our backend
-    overrides: { conversation_config_override: { tts: { voice_id: true }, agent: { first_message: true } } },
+    overrides: { conversation_config_override: { tts: { voice_id: true, speed: true }, agent: { first_message: true } } },
   },
 };
 

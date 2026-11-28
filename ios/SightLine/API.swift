@@ -43,7 +43,8 @@ enum API {
         return resized.jpegData(compressionQuality: 0.8)
     }
 
-    static func analyze(image: UIImage, mode: String, previous: [String], server: String, token: String) async throws -> AnalyzeResponse {
+    static func analyze(image: UIImage, mode: String, previous: [String], voice: String, speed: Double,
+                        server: String, token: String) async throws -> AnalyzeResponse {
         guard let url = URL(string: server.trimmingCharacters(in: .whitespaces))?.appending(path: "analyze") else {
             throw URLError(.badURL)
         }
@@ -56,6 +57,8 @@ enum API {
         // The cloud backend is stateless, so the app sends the last scan's clutter list for "Check progress".
         let previousJSON = String(data: (try? JSONEncoder().encode(previous)) ?? Data("[]".utf8), encoding: .utf8) ?? "[]"
         add("--\(boundary)\r\nContent-Disposition: form-data; name=\"previous\"\r\n\r\n\(previousJSON)\r\n")
+        add("--\(boundary)\r\nContent-Disposition: form-data; name=\"voice\"\r\n\r\n\(voice)\r\n")
+        add("--\(boundary)\r\nContent-Disposition: form-data; name=\"speed\"\r\n\r\n\(speed)\r\n")
         add("--\(boundary)\r\nContent-Disposition: form-data; name=\"image\"; filename=\"frame.jpg\"\r\n")
         add("Content-Type: image/jpeg\r\n\r\n")
         body.append(jpeg)
@@ -118,6 +121,18 @@ enum API {
               let answer = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["answer"] as? String
         else { throw URLError(.badServerResponse) }
         return answer
+    }
+
+    /// A short sample in a voice, for the Settings preview. Returns base64 MP3 (nil if TTS is unavailable).
+    static func speakPreview(voice: String, speed: Double, server: String, token: String) async throws -> String? {
+        guard let url = URL(string: clean(server))?.appending(path: "speak") else { throw URLError(.badURL) }
+        var req = URLRequest(url: url, timeoutInterval: 15)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue(clean(token), forHTTPHeaderField: "X-SightLine-Token")
+        req.httpBody = try JSONSerialization.data(withJSONObject: ["voice": voice, "speed": speed])
+        let (data, _) = try await URLSession.shared.data(for: req)
+        return (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["audio_base64"] as? String
     }
 
     struct Observation: Decodable { var notable: Bool; var cleared: [String]; var say: String; var ms: Int? }

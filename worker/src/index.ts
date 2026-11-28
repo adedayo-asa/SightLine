@@ -3,6 +3,7 @@
  * Same API as server/main.py, so the app can talk to either. Keys live in Worker secrets, never in the app.
  *
  * POST /analyze  multipart: image (JPEG), mode ("scan" | "compare"), previous (JSON array of earlier clutter items)
+ * POST /speak    JSON { text, voice, speed } -> { audio_base64 }: voice previews
  * POST /observe  multipart: image, flagged (JSON array), last_remark -> { notable, cleared, say }: real-time awareness
  * POST /look     multipart: image (JPEG), question -> { answer }: the voice agent's "look" tool
  * GET  /convai-signed-url -> { signed_url }: WebSocket URL for Talk mode (the app's direct WebSocket client)
@@ -193,7 +194,8 @@ that one or more flagged items have been tidied away or put in order, or there's
 quick mention. Put the flagged items that are now clearly done in cleared, using the flagged wording.
 If notable, write say: one short remark (under 15 words) naming what changed, e.g. "The papers are stacked now."
 If nothing has clearly changed, or the photo shows a different area, set notable to false, cleared to [] and say to "".
-Be strict: when in doubt, it's not notable.`;
+Count an item as done if it is clearly gone from where it was, or visibly put away or neatened (a pile now
+stacked, things now in a box). If the flagged spot isn't in view, it's not notable.`;
 
 /** Real-time awareness: a cheap "has anything changed?" check on a settled view during a conversation. */
 async function observe(req: Request, env: Env): Promise<Response> {
@@ -232,6 +234,18 @@ async function observe(req: Request, env: Env): Promise<Response> {
   }
 }
 
+/** Voice preview for the picker: speak a short line in the chosen voice. */
+async function speakPreview(req: Request, env: Env): Promise<Response> {
+  const body = (await req.json().catch(() => ({}))) as { text?: string; voice?: string; speed?: number };
+  const text = String(body.text ?? "Hi, I'm Michael. What are we cleaning today?").slice(0, 200);
+  try {
+    return json({ audio_base64: await speak(env, text, body.voice, body.speed) });
+  } catch (e) {
+    console.error("preview failed:", e);
+    return json({ audio_base64: null });
+  }
+}
+
 /** Signed WebSocket URL (valid 15 min to start) so the app can talk to the agent without the ElevenLabs key. */
 async function convaiSignedURL(env: Env): Promise<Response> {
   if (!env.AGENT_ID || !env.ELEVENLABS_API_KEY) return json({ detail: "Talk mode isn't set up on the server" }, 503);
@@ -260,13 +274,16 @@ async function convaiToken(env: Env): Promise<Response> {
   return body.token ? json({ token: body.token }) : json({ detail: "no token in ElevenLabs response" }, 502);
 }
 
-async function speak(env: Env, text: string): Promise<string | null> {
+const VOICE_ID_RE = /^[A-Za-z0-9]{16,32}$/;
+
+async function speak(env: Env, text: string, voiceID?: string, speed?: number): Promise<string | null> {
   if (env.MOCK === "1" || !env.ELEVENLABS_API_KEY) return null; // app falls back to on-device speech
-  const voice = env.VOICE_ID || "JBFqnCBsd6RMkjVDRZzb";
+  const voice = voiceID && VOICE_ID_RE.test(voiceID) ? voiceID : env.VOICE_ID || "JBFqnCBsd6RMkjVDRZzb";
+  const voiceSettings = speed && Number.isFinite(speed) ? { voice_settings: { speed: Math.min(1.2, Math.max(0.7, speed)) } } : {};
   const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voice}?output_format=mp3_44100_128`, {
     method: "POST",
     headers: { "xi-api-key": env.ELEVENLABS_API_KEY, "content-type": "application/json" },
-    body: JSON.stringify({ text, model_id: "eleven_flash_v2_5" }),
+    body: JSON.stringify({ text, model_id: "eleven_flash_v2_5", ...voiceSettings }),
   });
   if (!r.ok) throw new Error(`ElevenLabs ${r.status}: ${(await r.text()).slice(0, 200)}`);
   return toBase64(new Uint8Array(await r.arrayBuffer()));
@@ -293,7 +310,9 @@ async function analyze(req: Request, env: Env): Promise<Response> {
 
   t = Date.now();
   let audio: string | null = null;
-  try { audio = await speak(env, report.spoken_response); } catch (e) { console.warn("tts failed:", e); }
+  const voice = String(form.get("voice") ?? "") || undefined;
+  const speed = Number(form.get("speed") ?? "") || undefined;
+  try { audio = await speak(env, report.spoken_response, voice, speed); } catch (e) { console.warn("tts failed:", e); }
   timings.tts = Date.now() - t;
   timings.total = Date.now() - t0;
   console.log(`mode=${mode} timings=${JSON.stringify(timings)}`);
@@ -311,6 +330,7 @@ export default {
     if (pathname === "/analyze" && req.method === "POST") return analyze(req, env);
     if (pathname === "/look" && req.method === "POST") return look(req, env);
     if (pathname === "/observe" && req.method === "POST") return observe(req, env);
+    if (pathname === "/speak" && req.method === "POST") return speakPreview(req, env);
     if (pathname === "/convai-token") return convaiToken(env);
     if (pathname === "/convai-signed-url") return convaiSignedURL(env);
     return json({ detail: "not found" }, 404);

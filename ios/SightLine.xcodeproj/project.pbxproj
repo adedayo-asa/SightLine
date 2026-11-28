@@ -13,11 +13,14 @@
 		221D20E73D48C5F8022B4CFB /* MWDATCamera in Frameworks */ = {isa = PBXBuildFile; productRef = C5A250D2D13697F996E5066F /* MWDATCamera */; };
 		264E12DCCFCDA33F393632CC /* PhotoWatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82213F17E42FE488E51E3EF5 /* PhotoWatcher.swift */; };
 		2FF88709F12BC4E90CA40E49 /* API.swift in Sources */ = {isa = PBXBuildFile; fileRef = 477CF416A7D792688749A948 /* API.swift */; };
+		318872A4C3267083571F47AC /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 5B0E91EDD0E25BBEC7611A7B /* Assets.xcassets */; };
 		3EF707B0D66F9560C838845B /* Glasses.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59F3AC1458FC32EC5AE6E238 /* Glasses.swift */; };
 		4E37AA6E571FCD0404EEC195 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C679BFD4DE07F666327898F1 /* AppModel.swift */; };
 		5F294448265F938210AAD2E7 /* Log.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C492A76A083C19FF994B825 /* Log.swift */; };
 		6148782B21F987B47B811EA6 /* MWDATCore in Frameworks */ = {isa = PBXBuildFile; productRef = EAD3B823F0FCC0CB80E4E76B /* MWDATCore */; };
+		701EA1FB0DA8CA855526AD33 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8FC1C6CE2CFA3A9D616C4E1 /* Theme.swift */; };
 		AAD6599818003D7573B08769 /* MWDATMockDevice in Frameworks */ = {isa = PBXBuildFile; productRef = 8A3849778D3CB8CAC698B5D5 /* MWDATMockDevice */; };
+		B48A982FB84901A11F88D6C5 /* Voices.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3DE1C3C64E1DB210AF85F8F /* Voices.swift */; };
 		B9EC56BC31A898FF52CBE8CB /* WakeWord.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECF3EDBC0473B69C9C3AEB4B /* WakeWord.swift */; };
 		BED7C303A012FFB456FE4690 /* mock-room.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 104CAEEFF04107F1BEC268B1 /* mock-room.jpg */; };
 		DBA1E87ACAED0E20E35E955F /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4646E9CE9CA7E284C3ECD8D3 /* ContentView.swift */; };
@@ -33,10 +36,13 @@
 		4D91A8C9943338D9F4BF5235 /* Talk.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Talk.swift; sourceTree = "<group>"; };
 		59F3AC1458FC32EC5AE6E238 /* Glasses.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Glasses.swift; sourceTree = "<group>"; };
 		59F77AFE21A5CFB0B219702B /* Speaker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Speaker.swift; sourceTree = "<group>"; };
+		5B0E91EDD0E25BBEC7611A7B /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		6D031ABD9401BF5F96E1C324 /* SightLine.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = SightLine.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		82213F17E42FE488E51E3EF5 /* PhotoWatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoWatcher.swift; sourceTree = "<group>"; };
 		8C492A76A083C19FF994B825 /* Log.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Log.swift; sourceTree = "<group>"; };
 		95ADBF904F1B50034C09E64A /* Config.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Config.swift; sourceTree = "<group>"; };
+		A3DE1C3C64E1DB210AF85F8F /* Voices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Voices.swift; sourceTree = "<group>"; };
+		A8FC1C6CE2CFA3A9D616C4E1 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		BD56F2388D63C76678E0742C /* SightLine.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = SightLine.entitlements; sourceTree = "<group>"; };
 		C679BFD4DE07F666327898F1 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
 		ECF3EDBC0473B69C9C3AEB4B /* WakeWord.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WakeWord.swift; sourceTree = "<group>"; };
@@ -80,6 +86,7 @@
 			children = (
 				477CF416A7D792688749A948 /* API.swift */,
 				C679BFD4DE07F666327898F1 /* AppModel.swift */,
+				5B0E91EDD0E25BBEC7611A7B /* Assets.xcassets */,
 				95ADBF904F1B50034C09E64A /* Config.swift */,
 				4646E9CE9CA7E284C3ECD8D3 /* ContentView.swift */,
 				59F3AC1458FC32EC5AE6E238 /* Glasses.swift */,
@@ -89,6 +96,8 @@
 				BD56F2388D63C76678E0742C /* SightLine.entitlements */,
 				59F77AFE21A5CFB0B219702B /* Speaker.swift */,
 				4D91A8C9943338D9F4BF5235 /* Talk.swift */,
+				A8FC1C6CE2CFA3A9D616C4E1 /* Theme.swift */,
+				A3DE1C3C64E1DB210AF85F8F /* Voices.swift */,
 				ECF3EDBC0473B69C9C3AEB4B /* WakeWord.swift */,
 				F281622F3EBBC9836AA3D408 /* MockAssets */,
 			);
@@ -179,6 +188,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				318872A4C3267083571F47AC /* Assets.xcassets in Resources */,
 				BED7C303A012FFB456FE4690 /* mock-room.jpg in Resources */,
 				155A58BAB873AEB56F39C169 /* mock-room.mp4 in Resources */,
 			);
@@ -200,6 +210,8 @@
 				264E12DCCFCDA33F393632CC /* PhotoWatcher.swift in Sources */,
 				F52A4BF58157DEA8FCB4CCCA /* Speaker.swift in Sources */,
 				0EA9F2EDDB7F8ED6622C0EEE /* Talk.swift in Sources */,
+				701EA1FB0DA8CA855526AD33 /* Theme.swift in Sources */,
+				B48A982FB84901A11F88D6C5 /* Voices.swift in Sources */,
 				B9EC56BC31A898FF52CBE8CB /* WakeWord.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

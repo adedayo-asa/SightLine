@@ -19,39 +19,44 @@ struct ContentView: View {
     @State private var showSettings = false
     @State private var checking = false
     @State private var checkResult: String?
+    @State private var showDetails = false
 
     var body: some View {
         @Bindable var model = model
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 18) {
                     liveCard
                     if let gError = model.glasses.error {
                         Label(gError, systemImage: "eyeglasses").font(.footnote).foregroundStyle(.red)
                     }
-                    controls
                     if let error = model.error {
                         Label(error, systemImage: "exclamationmark.triangle.fill")
                             .font(.footnote).foregroundStyle(.red)
                     }
-                    preview
-                    if let r = model.report { cards(r) }
-                    if !model.timings.isEmpty { timingBar }
+                    if let r = model.report {
+                        SectionLabel(text: "Michael's plan")
+                        cards(r)
+                    }
+                    photoSection
+                    detailsSection
                     lensPreviews
                 }
-                .padding()
+                .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 24)
             }
+            .background(Theme.background.ignoresSafeArea())
             // Diagnostic: log every touch on the screen, to tell "touch never arrived" from "button didn't fire".
             .simultaneousGesture(SpatialTapGesture().onEnded { Log.d("screen touch at \(Int($0.location.x)),\(Int($0.location.y))") })
-            .navigationTitle("SightLine")
             .navigationBarTitleDisplayMode(.inline)
-            // Live controls are pinned to the bottom so they're never scrolled under the top bar.
-            .safeAreaInset(edge: .bottom) { liveBar }
             .toolbar {
+                ToolbarItem(placement: .principal) { Logo(size: 22) }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { showSettings = true } label: { Image(systemName: "gearshape") }
+                    Button { showSettings = true } label: { Image(systemName: "slider.horizontal.3") }
+                        .accessibilityLabel("Settings")
                 }
             }
+            // Live controls are pinned to the bottom so they're never scrolled under the top bar.
+            .safeAreaInset(edge: .bottom) { liveBar }
             .sheet(isPresented: $showSettings) { settings }
             .onChange(of: pick) { _, item in
                 guard let item else { return }
@@ -63,124 +68,66 @@ struct ContentView: View {
                 }
             }
         }
+        .tint(Theme.mint)
+        .fontDesign(.rounded)
     }
 
-    /// Live view from the glasses camera, and the button that scans what the wearer is looking at.
+    // MARK: - Live "lens" card
+
+    /// The dark lens card: what the glasses see, and how to get them connected.
     private var liveCard: some View {
         let g = model.glasses
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Label(liveTitle(g), systemImage: g.phase == .live ? "dot.radiowaves.left.and.right" : "eyeglasses")
-                    .font(.headline)
-                    .foregroundStyle(g.phase == .live ? .green : .primary)
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 8) {
+                if g.phase == .live {
+                    Circle().fill(Theme.coral).frame(width: 8, height: 8)
+                    Text("LIVE").font(.caption.weight(.heavy)).tracking(1.5).foregroundStyle(Theme.coral)
+                }
+                Text(liveTitle(g)).font(.headline).foregroundStyle(.white)
                 Spacer()
+                Image(systemName: "eyeglasses").foregroundStyle(Theme.mint)
             }
             // Its own view, so 15 frames a second redraw only the preview and not the buttons around it.
             LivePreview(glasses: g)
-            if g.phase == .live || g.phase == .ready || g.phase == .paused {
-                qualityControls(g)
-            }
-            if let c = g.lastCapture {
-                Text("Last scan sent a \(c.kind), \(Int(c.size.width))×\(Int(c.size.height)), captured in \(c.ms) ms")
-                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            if g.latestFrame == nil {
+                Capsule().fill(Theme.sightLine).frame(height: 3).opacity(0.8)
             }
             switch g.phase {
             case .notRegistered:
-                Button { g.register() } label: {
-                    Label("Connect glasses", systemImage: "link").frame(maxWidth: .infinity)
-                }.buttonStyle(.borderedProminent)
-                Text("Opens the Meta AI app so you can let SightLine use your glasses. Turn on Developer Mode there first.")
-                    .font(.caption).foregroundStyle(.secondary)
+                Text("Link your Ray-Ban Meta glasses so Michael can see what you see.")
+                    .font(.subheadline).foregroundStyle(.white.opacity(0.8))
+                Button { g.register() } label: { Label("Connect glasses", systemImage: "link") }
+                    .buttonStyle(PillButtonStyle())
+                Text("Opens the Meta AI app. Turn on Developer Mode there first.")
+                    .font(.caption).foregroundStyle(.white.opacity(0.55))
             case .registering:
-                ProgressView("Waiting for Meta AI…")
+                ProgressView("Waiting for Meta AI…").tint(.white).foregroundStyle(.white)
             case .noGlasses:
-                Text("SightLine is connected to Meta AI. Put your glasses on and open the arms to go live.")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                Text("Connected to Meta AI. Put your glasses on and open the arms to go live.")
+                    .font(.subheadline).foregroundStyle(.white.opacity(0.8))
             case .ready:
-                Button { g.goLive() } label: {
-                    Label("Go live", systemImage: "video.fill").frame(maxWidth: .infinity)
-                }.buttonStyle(.borderedProminent)
+                Button { g.goLive() } label: { Label("Go live", systemImage: "video.fill") }
+                    .buttonStyle(PillButtonStyle())
             case .connecting:
-                ProgressView("Connecting to the glasses camera…")
+                ProgressView("Connecting to the glasses camera…").tint(.white).foregroundStyle(.white)
             case .live:
-                Text("Use the buttons at the bottom to scan, talk or stop.")
-                    .font(.caption).foregroundStyle(.secondary)
+                Text("Michael can see what you see. Talk to him, or use Scan below.")
+                    .font(.footnote).foregroundStyle(.white.opacity(0.7))
             case .paused:
                 Text("Paused from the glasses. Tap the touchpad to resume.")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(.white.opacity(0.8))
             }
         }
-        .padding(14)
-        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 14))
-    }
-
-    /// Bottom bar: Talk is always here; Scan, Progress and Stop join it while the glasses are live.
-    /// Pinned to the bottom so nothing can scroll over it.
-    private var liveBar: some View {
-        let g = model.glasses
-        let t = model.talk
-        let live = g.phase == .live || g.phase == .paused || g.phase == .connecting
-        return VStack(spacing: 8) {
-            if model.busy { ProgressView("Looking…") }
-            if t.active, let line = t.lastAgent ?? t.lastUser {
-                Text(line).font(.footnote).lineLimit(2).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            if case .failed(let why) = t.status {
-                Label(why, systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(.red)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            Button { Log.d("tap Talk"); t.toggle() } label: {
-                Label(t.active ? "Michael: \(t.status.label)  ·  tap to end" : "Talk to Michael",
-                      systemImage: t.active ? "waveform" : "mic.fill")
-                    .frame(maxWidth: .infinity, minHeight: 44)
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(t.active ? .orange : .blue)
-            if !t.active {
-                if let why = model.wake.unavailable {
-                    Text(why).font(.caption2).foregroundStyle(.secondary)
-                } else if model.wake.listening {
-                    Label("Or just say \u{201C}Michael\u{201D}", systemImage: "ear")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            if live {
-                HStack(spacing: 10) {
-                    Button { Log.d("tap Scan room"); Task { await model.scanLive(.scan) } } label: {
-                        Label("Scan", systemImage: "viewfinder").frame(maxWidth: .infinity, minHeight: 44)
-                    }
-                    .buttonStyle(.borderedProminent).tint(.green)
-                    .disabled(model.busy || g.phase != .live)
-                    Button { Log.d("tap Check progress"); Task { await model.scanLive(.compare) } } label: {
-                        Label("Progress", systemImage: "checkmark.circle").frame(maxWidth: .infinity, minHeight: 44)
-                    }
-                    .buttonStyle(.bordered).tint(.green)
-                    .disabled(model.busy || g.phase != .live || !model.canCheckProgress)
-                    Button(role: .destructive) { Log.d("tap Stop"); g.stopLive() } label: {
-                        Label("Stop", systemImage: "stop.fill").frame(minWidth: 70, minHeight: 44)
-                    }
-                    .buttonStyle(.bordered)
-                }
-            }
-        }
-        .padding(.horizontal).padding(.vertical, 10)
-        .background(.regularMaterial)
-    }
-
-    /// The stream quality is always automatic; show what it picked and why.
-    private func qualityControls(_ g: Glasses) -> some View {
-        Label {
-            Text("Auto quality: \(g.activeQuality.label)\(g.autoReason.isEmpty ? "" : ", because \(g.autoReason)")")
-        } icon: {
-            Image(systemName: "wand.and.stars")
-        }
-        .font(.caption).foregroundStyle(.secondary)
+        .padding(18)
+        .background(Theme.lensGradient, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous)
+            .stroke(g.phase == .live ? Theme.mint.opacity(0.6) : .white.opacity(0.08), lineWidth: 1.5))
+        .shadow(color: Theme.navy.opacity(0.25), radius: 18, y: 8)
     }
 
     private func liveTitle(_ g: Glasses) -> String {
         switch g.phase {
-        case .live: return "Live from \(g.deviceName ?? "your glasses")"
+        case .live: return g.deviceName ?? "Your glasses"
         case .paused: return "Paused"
         case .connecting: return "Connecting"
         case .ready, .noGlasses: return g.deviceName ?? "Glasses"
@@ -188,80 +135,177 @@ struct ContentView: View {
         }
     }
 
-    private var controls: some View {
-        @Bindable var model = model
+    // MARK: - Michael bar
+
+    /// Bottom bar: Michael is always here; Scan, Progress and Stop join him while the glasses are live.
+    /// Pinned to the bottom so nothing can scroll over it.
+    private var liveBar: some View {
+        let g = model.glasses
+        let t = model.talk
+        let live = g.phase == .live || g.phase == .paused || g.phase == .connecting
         return VStack(spacing: 10) {
-            if model.mode == .compare {
-                Label("Next photo checks progress against your last scan. Reset to start fresh.", systemImage: "info.circle")
-                    .font(.caption).foregroundStyle(.secondary)
+            if model.busy {
+                HStack(spacing: 8) { ProgressView(); Text("Looking…").font(.footnote).foregroundStyle(Theme.subtle) }
             }
-
-            Toggle(isOn: Binding(get: { model.watching }, set: { on in Task { await model.setWatching(on) } })) {
-                Label("Auto-analyze glasses photos", systemImage: "eyeglasses")
+            if case .failed(let why) = t.status {
+                Label(why, systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(.red)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-
-            HStack {
-                PhotosPicker(selection: $pick, matching: .images) {
-                    Label("Pick photo", systemImage: "photo.on.rectangle")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                Button { Log.d("tap Reset"); model.reset() } label: {
-                    Label(model.justReset ? "Cleared" : "Reset",
-                          systemImage: model.justReset ? "checkmark" : "arrow.counterclockwise")
-                }
-                .buttonStyle(.bordered)
-                .disabled(!model.hasSomethingToReset && !model.justReset)
-            }
-        }
-    }
-
-    @ViewBuilder private var preview: some View {
-        if let photo = model.photo {
-            // A cropped (scaledToFill) image still catches taps in its hidden overflow, which with tall
-            // photos from the glasses covered the buttons above it. Draw it, but never let it take touches.
-            Image(uiImage: photo)
-                .resizable().scaledToFill()
-                .frame(maxWidth: .infinity).frame(height: 220).clipped()
-                .allowsHitTesting(false)
-                .clipShape(RoundedRectangle(cornerRadius: 14))
-                .overlay {
-                    if model.busy {
-                        ZStack { Color.black.opacity(0.35); ProgressView("Looking…").tint(.white).foregroundStyle(.white) }
-                            .clipShape(RoundedRectangle(cornerRadius: 14))
+            Button { Log.d("tap Talk"); t.toggle() } label: {
+                HStack(spacing: 12) {
+                    MichaelOrb(status: t.status)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(t.active ? "Michael · \(t.status.label.replacingOccurrences(of: "…", with: ""))" : "Talk to Michael")
+                            .font(.headline).foregroundStyle(.white)
+                        Text(michaelSubtitle(t)).font(.caption).foregroundStyle(.white.opacity(0.7)).lineLimit(1)
                     }
+                    Spacer()
+                    Image(systemName: t.active ? "xmark" : "mic.fill").font(.headline).foregroundStyle(.white.opacity(0.85))
                 }
-        } else {
-            ContentUnavailableView("Snap a photo with your glasses",
-                                   systemImage: "eyeglasses",
-                                   description: Text("Turn on auto-analyze, or pick a photo."))
-                .frame(height: 220)
+                .padding(.horizontal, 14).padding(.vertical, 10)
+                .background(Theme.lensGradient, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .stroke(t.active ? Theme.coral.opacity(0.7) : Theme.mint.opacity(0.35), lineWidth: 1.2))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(t.active ? "End conversation with Michael" : "Talk to Michael")
+            if live {
+                HStack(spacing: 10) {
+                    Button { Log.d("tap Scan room"); Task { await model.scanLive(.scan) } } label: {
+                        Label("Scan", systemImage: "viewfinder")
+                    }
+                    .buttonStyle(PillButtonStyle())
+                    .disabled(model.busy || g.phase != .live)
+                    Button { Log.d("tap Check progress"); Task { await model.scanLive(.compare) } } label: {
+                        Label("Progress", systemImage: "checkmark.circle")
+                    }
+                    .buttonStyle(PillButtonStyle(fill: Theme.mint.opacity(0.15), foreground: Theme.ink))
+                    .disabled(model.busy || g.phase != .live || !model.canCheckProgress)
+                    Button { Log.d("tap Stop"); g.stopLive() } label: {
+                        Label("Stop", systemImage: "stop.fill")
+                    }
+                    .buttonStyle(PillButtonStyle(fill: Theme.coral.opacity(0.15), foreground: Theme.coral))
+                    .frame(maxWidth: 110)
+                }
+            }
         }
+        .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 8)
+        .background(.ultraThinMaterial)
     }
+
+    private func michaelSubtitle(_ t: Talk) -> String {
+        if t.active { return t.lastAgent ?? t.lastUser ?? "Say what you're cleaning" }
+        if let why = model.wake.unavailable { return why }
+        if model.wake.listening { return "Or just say \u{201C}Michael\u{201D}" }
+        return "Your tidy-up coach"
+    }
+
+    // MARK: - Results
 
     private func cards(_ r: Report) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             if !r.clearedItems.isEmpty {
-                Card(title: "Cleared", icon: "checkmark.circle.fill", tint: .green) {
-                    ForEach(r.clearedItems, id: \.self) { Text($0).strikethrough() }
+                Card(title: "Cleared", icon: "checkmark.circle.fill", tint: Theme.mint) {
+                    ForEach(r.clearedItems, id: \.self) { Text($0).strikethrough().foregroundStyle(Theme.subtle) }
                 }
             }
-            Card(title: "Clutter detected", icon: "square.stack.3d.up.fill", tint: .orange) {
-                ForEach(r.clutterItems, id: \.self) { Text("• \($0)") }
+            Card(title: "Clutter spotted", icon: "square.stack.3d.up.fill", tint: Theme.coral) {
+                ForEach(r.clutterItems, id: \.self) { Text($0) }
             }
-            Card(title: "Quick actions", icon: "hand.point.right.fill", tint: .blue) {
-                ForEach(Array(r.quickActions.enumerated()), id: \.offset) { i, a in Text("\(i + 1). \(a)") }
+            Card(title: "Do this next", icon: "arrow.right.circle.fill", tint: Color(hex: 0x3B82F6)) {
+                ForEach(Array(r.quickActions.enumerated()), id: \.offset) { i, a in
+                    HStack(alignment: .top, spacing: 10) {
+                        Text("\(i + 1)").font(.caption.bold()).frame(width: 20, height: 20)
+                            .background(Theme.mint.opacity(0.18), in: Circle())
+                        Text(a)
+                    }
+                }
             }
             if !r.scentProfile.isEmpty {
-                Card(title: "Scent profile", icon: "leaf.fill", tint: .purple) {
+                Card(title: "Scent", icon: "leaf.fill", tint: Color(hex: 0x9B7BEA)) {
                     Text(r.scentProfile).font(.title3.bold())
-                    Text(r.scentReason).font(.subheadline).foregroundStyle(.secondary)
+                    Text(r.scentReason).font(.subheadline).foregroundStyle(Theme.subtle)
                 }
             }
-            Card(title: "In your ear", icon: "waveform", tint: .gray) {
-                Text("“\(r.spokenResponse)”").italic()
+            Card(title: "In your ear", icon: "waveform", tint: Theme.subtle) {
+                Text("\u{201C}\(r.spokenResponse)\u{201D}").italic()
             }
         }
+    }
+
+    // MARK: - Photo (fallback when the glasses aren't live)
+
+    private var photoSection: some View {
+        @Bindable var model = model
+        return VStack(alignment: .leading, spacing: 10) {
+            SectionLabel(text: "From a photo")
+            VStack(alignment: .leading, spacing: 12) {
+                if let photo = model.photo {
+                    // A cropped (scaledToFill) image still catches taps in its hidden overflow, which with tall
+                    // photos from the glasses covered the buttons above it. Draw it, but never let it take touches.
+                    Image(uiImage: photo)
+                        .resizable().scaledToFill()
+                        .frame(maxWidth: .infinity).frame(height: 200).clipped()
+                        .allowsHitTesting(false)
+                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .overlay {
+                            if model.busy {
+                                ZStack { Color.black.opacity(0.35); ProgressView("Looking…").tint(.white).foregroundStyle(.white) }
+                                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            }
+                        }
+                } else {
+                    HStack(spacing: 12) {
+                        Image("LogoMark").resizable().scaledToFit().frame(width: 44)
+                        Text("No glasses handy? Pick a photo of the room, or let photos from your glasses come in automatically.")
+                            .font(.subheadline).foregroundStyle(Theme.subtle)
+                    }
+                }
+                if model.mode == .compare {
+                    Label("Next photo checks progress against your last scan.", systemImage: "info.circle")
+                        .font(.caption).foregroundStyle(Theme.subtle)
+                }
+                Toggle(isOn: Binding(get: { model.watching }, set: { on in Task { await model.setWatching(on) } })) {
+                    Text("Auto-analyze glasses photos").font(.subheadline)
+                }
+                HStack(spacing: 10) {
+                    PhotosPicker(selection: $pick, matching: .images) {
+                        Label("Pick photo", systemImage: "photo.on.rectangle")
+                    }
+                    .buttonStyle(PillButtonStyle(fill: Theme.mint.opacity(0.15), foreground: Theme.ink))
+                    Button { Log.d("tap Reset"); model.reset() } label: {
+                        Label(model.justReset ? "Cleared" : "Reset",
+                              systemImage: model.justReset ? "checkmark" : "arrow.counterclockwise")
+                    }
+                    .buttonStyle(PillButtonStyle(fill: Theme.hairline, foreground: Theme.ink))
+                    .disabled(!model.hasSomethingToReset && !model.justReset)
+                    .opacity(!model.hasSomethingToReset && !model.justReset ? 0.5 : 1)
+                }
+            }
+            .themedCard()
+        }
+    }
+
+    // MARK: - Details (diagnostics, tucked away)
+
+    private var detailsSection: some View {
+        let g = model.glasses
+        return DisclosureGroup(isExpanded: $showDetails) {
+            VStack(alignment: .leading, spacing: 8) {
+                Label("Auto quality: \(g.activeQuality.label)\(g.autoReason.isEmpty ? "" : ", because \(g.autoReason)")",
+                      systemImage: "wand.and.stars")
+                if let c = g.lastCapture {
+                    Label("Last scan sent a \(c.kind), \(Int(c.size.width))×\(Int(c.size.height)), captured in \(c.ms) ms",
+                          systemImage: "camera")
+                }
+                if !model.timings.isEmpty { timingBar }
+            }
+            .font(.caption).foregroundStyle(Theme.subtle)
+            .padding(.top, 8)
+        } label: {
+            SectionLabel(text: "Details")
+        }
+        .themedCard()
     }
 
     private var timingBar: some View {
@@ -278,29 +322,73 @@ struct ContentView: View {
                     .frame(maxWidth: .infinity)
             }
         }
-        .padding(10)
-        .background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
+        .foregroundStyle(Theme.ink)
     }
 
     private var lensPreviews: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("More lenses").font(.headline).padding(.top, 8)
-            HStack {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionLabel(text: "More lenses")
+            HStack(spacing: 12) {
                 LensTile(name: "Pitch Coach", icon: "sportscourt.fill", blurb: "Spacing & tactics from the stands")
                 LensTile(name: "Horizon Scout", icon: "binoculars.fill", blurb: "Clearest viewpoint near you")
             }
         }
     }
 
+    // MARK: - Settings
+
     private var settings: some View {
         @Bindable var model = model
         return NavigationStack {
             Form {
                 Section {
-                    Label(model.usingCloud ? "Using SightLine Cloud" : "Using custom server",
-                          systemImage: model.usingCloud ? "cloud.fill" : "laptopcomputer")
+                    HStack { Spacer(); Logo(size: 30); Spacer() }.listRowBackground(Color.clear)
                 }
                 Section {
+                    ForEach(VoiceOption.all) { v in
+                        HStack {
+                            Button {
+                                model.voiceID = v.id
+                            } label: {
+                                HStack {
+                                    Image(systemName: model.voiceID == v.id ? "checkmark.circle.fill" : "circle")
+                                        .foregroundStyle(model.voiceID == v.id ? Theme.mint : Theme.subtle)
+                                    VStack(alignment: .leading) {
+                                        Text(v.name).foregroundStyle(Theme.ink)
+                                        Text(v.blurb).font(.caption).foregroundStyle(Theme.subtle)
+                                    }
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            Spacer()
+                            Button { Task { await model.previewVoice(v.id) } } label: {
+                                Image(systemName: "play.circle.fill").font(.title2).foregroundStyle(Theme.mint)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Preview \(v.name)")
+                        }
+                    }
+                    VStack(alignment: .leading) {
+                        HStack {
+                            Text("Speaking speed")
+                            Spacer()
+                            Text(String(format: "%.2g×", model.voiceSpeed)).foregroundStyle(Theme.subtle).monospacedDigit()
+                        }
+                        Slider(value: $model.voiceSpeed, in: 0.8...1.2, step: 0.05)
+                    }
+                } header: {
+                    Text("Michael's voice")
+                } footer: {
+                    Text("Used when you talk to Michael and for spoken scan results. Takes effect from the next conversation.")
+                }
+                Section("Michael") {
+                    Toggle("Listen for \u{201C}Michael\u{201D}", isOn: $model.wakeWordOn)
+                    Toggle("Greet me when the glasses connect", isOn: $model.autoStart)
+                    Toggle("Michael notices progress as I tidy", isOn: $model.watchProgress)
+                }
+                Section {
+                    Label(model.usingCloud ? "Using SightLine Cloud" : "Using custom server",
+                          systemImage: model.usingCloud ? "cloud.fill" : "laptopcomputer")
                     Button(checking ? "Testing…" : "Test connection") {
                         checking = true
                         Task {
@@ -310,22 +398,13 @@ struct ContentView: View {
                     }
                     .disabled(checking)
                     if let checkResult { Text(checkResult).font(.footnote) }
-                }
+                } header: { Text("Connection") }
                 Section {
                     Button(model.glasses.usingMock ? "Simulated glasses on" : "Use simulated glasses") {
                         model.glasses.useMockGlasses()
                     }
                     .disabled(model.glasses.usingMock)
-                } footer: {
-                    Text("For testing without real glasses: a fake Ray-Ban Meta whose camera shows a sample room.")
-                }
-                Section("Michael") {
-                    Toggle("Listen for \u{201C}Michael\u{201D}", isOn: $model.wakeWordOn)
-                    Toggle("Greet me when the glasses connect", isOn: $model.autoStart)
-                    Toggle("Michael notices progress as I tidy", isOn: $model.watchProgress)
-                }
-                Section {
-                    DisclosureGroup("Advanced: custom server") {
+                    DisclosureGroup("Custom server") {
                         TextField("Server URL (blank = cloud)", text: $model.customServerURL)
                             .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                         TextField("Access token", text: $model.customToken)
@@ -334,11 +413,18 @@ struct ContentView: View {
                         Text("Only for testing against the laptop server from start.sh. Leave the URL blank to use SightLine Cloud.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
+                } header: { Text("Developer") } footer: {
+                    Text("Simulated glasses are a fake Ray-Ban Meta whose camera shows a sample room.")
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(Theme.background)
             .navigationTitle("Settings")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { showSettings = false } }
         }
+        .tint(Theme.mint)
+        .fontDesign(.rounded)
     }
 }
 
@@ -346,30 +432,31 @@ struct Card<Content: View>: View {
     let title: String, icon: String, tint: Color
     @ViewBuilder let content: Content
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Label(title, systemImage: icon).font(.caption.bold()).foregroundStyle(tint).textCase(.uppercase)
-            content
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: icon).font(.caption.bold()).foregroundStyle(tint)
+                    .frame(width: 26, height: 26).background(tint.opacity(0.14), in: Circle())
+                Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
+            }
+            VStack(alignment: .leading, spacing: 6) { content }
+                .font(.body).foregroundStyle(Theme.ink)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 14))
+        .themedCard()
     }
 }
 
 struct LensTile: View {
     let name: String, icon: String, blurb: String
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Image(systemName: icon).font(.title2)
-            Text(name).font(.subheadline.bold())
-            Text(blurb).font(.caption).foregroundStyle(.secondary)
-            Text("Coming soon").font(.caption2.bold()).padding(.horizontal, 6).padding(.vertical, 2)
-                .background(.yellow.opacity(0.3), in: Capsule())
+        VStack(alignment: .leading, spacing: 8) {
+            Image(systemName: icon).font(.title3).foregroundStyle(Theme.mint)
+            Text(name).font(.subheadline.bold()).foregroundStyle(Theme.ink)
+            Text(blurb).font(.caption).foregroundStyle(Theme.subtle)
+            Text("Coming soon").font(.caption2.bold()).padding(.horizontal, 8).padding(.vertical, 3)
+                .background(Theme.coral.opacity(0.15), in: Capsule()).foregroundStyle(Theme.coral)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 14))
-        .opacity(0.8)
+        .themedCard()
     }
 }
 
@@ -380,19 +467,19 @@ struct LivePreview: View {
         if let frame = glasses.latestFrame {
             // Overlay on a fixed-size box so a wide frame can't widen the whole screen.
             Color.clear
-                .frame(maxWidth: .infinity).frame(height: 260)
+                .frame(maxWidth: .infinity).frame(height: 250)
                 .overlay { Image(uiImage: frame).resizable().scaledToFill().allowsHitTesting(false) }
-                .clipShape(RoundedRectangle(cornerRadius: 14))
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .contentShape(Rectangle()) // touches inside the box only
                 .overlay(alignment: .bottomLeading) {
                     let px = frame.pixelSize
-                    Text(String(format: "%.1f fps · %d×%d · motion %.0f · new %.0f",
+                    Text(String(format: "%.0f fps · %d×%d · motion %.0f · new %.0f",
                                 glasses.measuredFPS, Int(px.width), Int(px.height), glasses.motion, glasses.changeSinceCheck))
-                        .font(.caption2.monospacedDigit().bold())
+                        .font(.caption2.monospacedDigit().weight(.semibold))
                         .padding(.horizontal, 8).padding(.vertical, 4)
-                        .background(.black.opacity(0.55), in: Capsule())
-                        .foregroundStyle(.white)
-                        .padding(8)
+                        .background(.black.opacity(0.5), in: Capsule())
+                        .foregroundStyle(.white.opacity(0.9))
+                        .padding(10)
                 }
         }
     }

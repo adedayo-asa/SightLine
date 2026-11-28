@@ -45,6 +45,13 @@ final class AppModel {
     var watchProgress: Bool = UserDefaults.standard.object(forKey: "watchProgress") as? Bool ?? true {
         didSet { UserDefaults.standard.set(watchProgress, forKey: "watchProgress") }
     }
+    /// Michael's voice and speaking speed, used in conversations and for spoken scan results.
+    var voiceID: String = UserDefaults.standard.string(forKey: "voiceID") ?? VoiceOption.fallback.id {
+        didSet { UserDefaults.standard.set(voiceID, forKey: "voiceID") }
+    }
+    var voiceSpeed: Double = UserDefaults.standard.object(forKey: "voiceSpeed") as? Double ?? 1.0 {
+        didSet { UserDefaults.standard.set(voiceSpeed, forKey: "voiceSpeed") }
+    }
     @ObservationIgnored private var lastObservation = Date.distantPast
     @ObservationIgnored private var observing = false
     @ObservationIgnored private var lastRemark = ""
@@ -99,6 +106,12 @@ final class AppModel {
         } catch {
             Log.d("observe failed: \(error)")
         }
+    }
+
+    /// Play a short sample in a voice (Settings preview).
+    func previewVoice(_ id: String) async {
+        let audio = try? await API.speakPreview(voice: id, speed: voiceSpeed, server: serverURL, token: token)
+        speaker.play(base64: audio, fallbackText: "Hi, I'm Michael. What are we cleaning today?")
     }
 
     /// The scripted opening: glasses connect -> go live -> Michael asks what we're cleaning.
@@ -191,6 +204,7 @@ final class AppModel {
         let start = Date()
         do {
             let res = try await API.analyze(image: image, mode: mode.rawValue, previous: lastClutter,
+                                            voice: voiceID, speed: voiceSpeed,
                                             server: serverURL, token: token)
             report = res.uiData
             if !res.uiData.clutterItems.isEmpty || !res.uiData.clearedItems.isEmpty {

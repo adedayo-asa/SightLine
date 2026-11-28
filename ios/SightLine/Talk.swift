@@ -83,10 +83,12 @@ final class Talk {
                 socket = ws
                 ws.resume()
                 var initiation: [String: Any] = ["type": "conversation_initiation_client_data"]
+                var override: [String: Any] = ["tts": ["voice_id": model.voiceID, "speed": model.voiceSpeed]]
                 if self.firstQuestion != nil {
                     // They already asked something after "Michael": skip the greeting and answer that.
-                    initiation["conversation_config_override"] = ["agent": ["first_message": ""]]
+                    override["agent"] = ["first_message": ""]
                 }
+                initiation["conversation_config_override"] = override
                 send(initiation)
                 receiveLoop(ws)
                 Log.d("talk socket opened")
