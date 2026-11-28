@@ -21,14 +21,16 @@ final class Glasses {
 
     /// Bluetooth bandwidth is fixed, so fewer frames per second means each frame gets more detail.
     enum Quality: String, CaseIterable, Identifiable {
-        case smooth, balanced, sharp, still
+        // Ordered from most frames to most detail; the slider and Auto both use this order.
+        case smooth, balanced, sharp, max = "still"
         var id: String { rawValue }
+        var rank: Int { Quality.allCases.firstIndex(of: self)! }
         var short: String {
             switch self {
             case .smooth: return "Smooth"
             case .balanced: return "Balanced"
             case .sharp: return "Sharp"
-            case .still: return "Max"
+            case .max: return "Max"
             }
         }
         var label: String {
@@ -36,20 +38,20 @@ final class Glasses {
             case .smooth: return "Smooth (15 fps)"
             case .balanced: return "Balanced (7 fps)"
             case .sharp: return "Sharp (7 fps, HD)"
-            case .still: return "Max detail (2 fps, HD)"
+            case .max: return "Max detail (2 fps, HD)"
             }
         }
         var resolution: StreamingResolution {
             switch self {
             case .smooth, .balanced: return .medium
-            case .sharp, .still: return .high
+            case .sharp, .max: return .high
             }
         }
         var fps: UInt {
             switch self {
             case .smooth: return 15
             case .balanced, .sharp: return 7
-            case .still: return 2
+            case .max: return 2
             }
         }
     }
@@ -66,12 +68,13 @@ final class Glasses {
     /// Frames actually received per second over the last 2 seconds (the SDK lowers it when bandwidth is short).
     private(set) var measuredFPS: Double = 0
     private(set) var lastCapture: CaptureInfo?
-    var quality: Quality = Quality(rawValue: UserDefaults.standard.string(forKey: "glassesQuality") ?? "") ?? .sharp {
-        didSet {
-            UserDefaults.standard.set(quality.rawValue, forKey: "glassesQuality")
-            if quality != oldValue, camera != nil { restartCamera() }
-        }
-    }
+    /// What the stream is set to right now. Always chosen automatically from head movement,
+    /// connection health and glasses heat/battery (see evaluateAuto).
+    private(set) var activeQuality: Quality = .sharp
+    /// Why Auto chose the current quality, shown under the slider.
+    private(set) var autoReason = ""
+    /// How much the view changed between frames (0 = identical, 255 = completely different).
+    private(set) var motion: Double = 0
     private(set) var deviceName: String?
     private(set) var usingMock = false
     var error: String?
@@ -87,6 +90,19 @@ final class Glasses {
     @ObservationIgnored private var devices: [DeviceIdentifier] = []
     @ObservationIgnored private var photoWaiter: CheckedContinuation<UIImage?, Never>?
     @ObservationIgnored private var frameTimes: [Date] = []
+    // Auto-quality signals
+    @ObservationIgnored private var lastThumb: [UInt8]?
+    @ObservationIgnored private var steadySince: Date?
+    @ObservationIgnored private var strugglingSince: Date?
+    @ObservationIgnored private var constrainedUntil = Date.distantPast
+    @ObservationIgnored private var linkLimitedUntil = Date.distantPast
+    @ObservationIgnored private var cameraStartedAt = Date.distantPast
+    @ObservationIgnored private var lastSwitch = Date.distantPast
+    @ObservationIgnored private var lastEval = Date.distantPast
+    @ObservationIgnored private var latestPixelMax: CGFloat = 0
+    // Thresholds on the motion score; tune from the readout on real glasses.
+    static let movingAbove: Double = 14
+    static let steadyBelow: Double = 6
 
     static func configure() {
         do { try Wearables.configure() } catch { print("Wearables configure failed: \(error)") }
@@ -200,13 +216,14 @@ final class Glasses {
                     return
                 }
             }
-            let config = StreamConfiguration(videoCodec: .raw, resolution: quality.resolution, frameRate: quality.fps)
+            let config = StreamConfiguration(videoCodec: .raw, resolution: activeQuality.resolution, frameRate: activeQuality.fps)
             guard let cam = try s.addCamera(config: config) else {
                 error = "Couldn't open the glasses camera. Try again."
                 stopLive()
                 return
             }
             camera = cam
+            cameraStartedAt = Date()
             let stream = cam.stream
             stream.statePublisher.listen { [weak self] state in
                 Task { @MainActor in
@@ -230,8 +247,15 @@ final class Glasses {
             }.store(in: streamTokens)
             stream.errorPublisher.listen { [weak self] err in
                 Task { @MainActor in
-                    self?.error = err.localizedDescription
-                    self?.deliverPhoto(nil)
+                    guard let self else { return }
+                    if err == .thermalHot || err == .batteryLow || err == .peakPowerLimit {
+                        // Ease off for a minute; Auto caps at Balanced meanwhile.
+                        self.constrainedUntil = Date().addingTimeInterval(60)
+                        self.evaluateAuto(force: true)
+                    } else {
+                        self.error = err.localizedDescription
+                    }
+                    self.deliverPhoto(nil)
                 }
             }.store(in: streamTokens)
             stream.start()
@@ -247,6 +271,88 @@ final class Glasses {
         frameTimes.append(now)
         frameTimes.removeAll { now.timeIntervalSince($0) > 2 }
         measuredFPS = Double(frameTimes.count) / 2
+        let px = image.pixelSize
+        latestPixelMax = max(px.width, px.height)
+        if let thumb = Self.thumbnail(image) {
+            if let last = lastThumb, last.count == thumb.count {
+                var total = 0
+                for i in 0..<thumb.count { total += abs(Int(thumb[i]) - Int(last[i])) }
+                let diff = Double(total) / Double(thumb.count)
+                motion = motion * 0.6 + diff * 0.4 // smooth out single noisy frames
+            }
+            lastThumb = thumb
+        }
+        evaluateAuto()
+    }
+
+    /// 24x24 grayscale copy of a frame: enough to tell "turning my head" from "looking at one thing".
+    private static func thumbnail(_ image: UIImage) -> [UInt8]? {
+        guard let cg = image.cgImage else { return nil }
+        let side = 24
+        var pixels = [UInt8](repeating: 0, count: side * side)
+        let ok = pixels.withUnsafeMutableBytes { buf -> Bool in
+            guard let ctx = CGContext(data: buf.baseAddress, width: side, height: side, bitsPerComponent: 8,
+                                      bytesPerRow: side, space: CGColorSpaceCreateDeviceGray(),
+                                      bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+            ctx.interpolationQuality = .low
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: side, height: side))
+            return true
+        }
+        return ok ? pixels : nil
+    }
+
+    // MARK: - Auto quality
+
+    /// Picks a quality from three signals, changing at most every 4 s because each change restarts the camera:
+    /// - head movement: moving -> Smooth; steady 1.5 s -> Sharp; steady 5 s -> Max
+    /// - connection: frames arriving under 60% of the requested rate (or below the requested resolution) for 3 s
+    ///   -> Balanced for the next 30 s
+    /// - glasses hot or battery low -> no more detail than Balanced
+    private func evaluateAuto(force: Bool = false) {
+        let now = Date()
+        guard force || now.timeIntervalSince(lastEval) > 0.5 else { return }
+        lastEval = now
+        guard camera != nil, now.timeIntervalSince(cameraStartedAt) > 3 else { return } // let a fresh stream settle
+
+        if motion > Self.movingAbove { steadySince = nil } else if motion < Self.steadyBelow { steadySince = steadySince ?? now }
+        let steadyFor = steadySince.map { now.timeIntervalSince($0) } ?? 0
+
+        var target = activeQuality
+        var reason = autoReason
+        if motion > Self.movingAbove {
+            target = .smooth; reason = "you're moving"
+        } else if steadyFor > 5 {
+            target = .max; reason = "you're holding still"
+        } else if steadyFor > 1.5 {
+            target = .sharp; reason = "you're looking at something"
+        }
+
+        let expectedMax: CGFloat = activeQuality.resolution == .high ? 1280 : 896
+        let struggling = measuredFPS < Double(activeQuality.fps) * 0.6 || latestPixelMax < expectedMax * 0.9
+        if struggling { strugglingSince = strugglingSince ?? now } else { strugglingSince = nil }
+        if let since = strugglingSince, now.timeIntervalSince(since) > 3 {
+            linkLimitedUntil = now.addingTimeInterval(30) // stay capped, or Auto would bounce back up every few seconds
+            strugglingSince = nil
+        }
+        if now < linkLimitedUntil, target.rank > Quality.balanced.rank || target == .smooth {
+            target = .balanced; reason = "the Bluetooth link is struggling"
+        }
+        if now < constrainedUntil, target.rank > Quality.balanced.rank {
+            target = .balanced; reason = "the glasses are hot or low on battery"
+        }
+
+        autoReason = reason
+        if target != activeQuality, force || now.timeIntervalSince(lastSwitch) >= 4 {
+            apply(target, reason: reason)
+        }
+    }
+
+    private func apply(_ q: Quality, reason: String) {
+        guard q != activeQuality else { return }
+        activeQuality = q
+        lastSwitch = Date()
+        strugglingSince = nil
+        if camera != nil { restartCamera() }
     }
 
     /// Changing quality while live: drop the camera and add a new one with the new settings.
@@ -297,6 +403,10 @@ final class Glasses {
         latestFrame = nil
         frameTimes = []
         measuredFPS = 0
+        lastThumb = nil
+        motion = 0
+        steadySince = nil
+        strugglingSince = nil
         recomputePhase()
     }
 

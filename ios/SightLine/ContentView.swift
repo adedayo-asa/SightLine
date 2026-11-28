@@ -82,12 +82,7 @@ struct ContentView: View {
                     .overlay(alignment: .bottomLeading) { streamStats(g, frame) }
             }
             if g.phase == .live || g.phase == .ready || g.phase == .paused {
-                Picker("Quality", selection: Binding(get: { g.quality }, set: { g.quality = $0 })) {
-                    ForEach(Glasses.Quality.allCases) { Text($0.short).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                Text("Stream: \(g.quality.label). Fewer frames per second gives each frame more detail.")
-                    .font(.caption).foregroundStyle(.secondary)
+                qualityControls(g)
             }
             if let c = g.lastCapture {
                 Text("Last scan sent a \(c.kind), \(Int(c.size.width))×\(Int(c.size.height)), captured in \(c.ms) ms")
@@ -126,10 +121,20 @@ struct ContentView: View {
         .background(.background.secondary, in: RoundedRectangle(cornerRadius: 14))
     }
 
+    /// The stream quality is always automatic; show what it picked and why.
+    private func qualityControls(_ g: Glasses) -> some View {
+        Label {
+            Text("Auto quality: \(g.activeQuality.label)\(g.autoReason.isEmpty ? "" : ", because \(g.autoReason)")")
+        } icon: {
+            Image(systemName: "wand.and.stars")
+        }
+        .font(.caption).foregroundStyle(.secondary)
+    }
+
     /// Live readout so stream quality and speed can be judged with numbers, not by eye.
     private func streamStats(_ g: Glasses, _ frame: UIImage) -> some View {
         let px = frame.pixelSize
-        return Text(String(format: "%.1f fps · %d×%d", g.measuredFPS, Int(px.width), Int(px.height)))
+        return Text(String(format: "%.1f fps · %d×%d · motion %.0f", g.measuredFPS, Int(px.width), Int(px.height), g.motion))
             .font(.caption2.monospacedDigit().bold())
             .padding(.horizontal, 8).padding(.vertical, 4)
             .background(.black.opacity(0.55), in: Capsule())
