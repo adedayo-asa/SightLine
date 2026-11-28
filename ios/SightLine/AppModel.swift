@@ -41,6 +41,13 @@ final class AppModel {
     var wakeWordOn: Bool = UserDefaults.standard.object(forKey: "wakeWordOn") as? Bool ?? true {
         didSet { UserDefaults.standard.set(wakeWordOn, forKey: "wakeWordOn"); if wakeWordOn { wake.start() } else { wake.stop() } }
     }
+    /// Michael notices progress by himself while you tidy (real-time awareness).
+    var watchProgress: Bool = UserDefaults.standard.object(forKey: "watchProgress") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(watchProgress, forKey: "watchProgress") }
+    }
+    @ObservationIgnored private var lastObservation = Date.distantPast
+    @ObservationIgnored private var observing = false
+    @ObservationIgnored private var lastRemark = ""
     @ObservationIgnored private var autoWentLive = false
     @ObservationIgnored private var greeted = false
 
@@ -54,6 +61,7 @@ final class AppModel {
         }
         wake.onWake = { [weak self] rest in self?.startConversation(firstQuestion: rest) }
         glasses.onPhaseChange = { [weak self] phase in self?.glassesChanged(phase) }
+        glasses.onSettledOnNewView = { [weak self] in Task { await self?.observeIfUseful() } }
         if wakeWordOn { wake.start() }
     }
 
@@ -63,6 +71,34 @@ final class AppModel {
         wake.stop() // free the microphone for the conversation
         if glasses.phase == .ready { glasses.goLive() }
         talk.start(firstQuestion: firstQuestion)
+    }
+
+    /// Real-time awareness: the wearer settled on a new view during a conversation, after a scan.
+    /// Ask the cloud whether anything flagged has been tidied; if so, update the cards and let Michael say it.
+    /// At most one check every 15 s, never while someone is talking or a scan is running.
+    private func observeIfUseful() async {
+        guard watchProgress, talk.canInterject, !busy, !observing, !lastClutter.isEmpty,
+              Date().timeIntervalSince(lastObservation) > 15,
+              let frame = glasses.latestFrame else { return }
+        observing = true
+        lastObservation = Date()
+        defer { observing = false }
+        do {
+            let o = try await API.observe(image: frame, flagged: lastClutter, lastRemark: lastRemark,
+                                          server: serverURL, token: token)
+            Log.d("observe: notable=\(o.notable) cleared=\(o.cleared) in \(o.ms ?? -1) ms")
+            guard o.notable, !o.say.isEmpty else { return }
+            lastRemark = o.say
+            if !o.cleared.isEmpty, var r = report {
+                r.clearedItems += o.cleared.filter { !r.clearedItems.contains($0) }
+                r.clutterItems.removeAll { o.cleared.contains($0) }
+                report = r
+                lastClutter.removeAll { o.cleared.contains($0) }
+            }
+            talk.cameraNoticed(o.say)
+        } catch {
+            Log.d("observe failed: \(error)")
+        }
     }
 
     /// The scripted opening: glasses connect -> go live -> Michael asks what we're cleaning.
@@ -89,6 +125,7 @@ final class AppModel {
 
     /// The agent's look tool.
     func lookForAgent(_ question: String) async throws -> String {
+        glasses.markChecked()
         guard let image = await currentView() else {
             throw ClientToolErrorText.noView
         }
@@ -99,6 +136,7 @@ final class AppModel {
     /// The agent's scan_room tool: run the scan (cards update on screen) and describe it for the agent to say.
     func scanForAgent(progress: Bool) async throws -> String {
         guard let image = await currentView() else { throw ClientToolErrorText.noView }
+        glasses.markChecked()
         mode = progress && canCheckProgress ? .compare : .scan
         await analyze(image)
         guard let r = report else { throw ClientToolErrorText.failed }

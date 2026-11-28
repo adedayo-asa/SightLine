@@ -245,6 +245,7 @@ final class Talk {
             status = .listening
         case "user_transcript":
             lastUser = (e["user_transcription_event"] as? [String: Any])?["user_transcript"] as? String
+            lastUserSpeech = Date()
             status = .thinking
         case "agent_response":
             lastAgent = (e["agent_response_event"] as? [String: Any])?["agent_response"] as? String
@@ -260,6 +261,18 @@ final class Talk {
         default:
             break
         }
+    }
+
+    /// Whether Michael is free to make an unprompted remark (connected, not mid-sentence, nobody talking).
+    var canInterject: Bool { status == .listening && Date().timeIntervalSince(lastUserSpeech) > 3 }
+    @ObservationIgnored private var lastUserSpeech = Date.distantPast
+
+    /// Tell Michael what the camera just noticed so he can mention it. Sent as a message clearly marked as
+    /// coming from the camera, not the user (his prompt explains these).
+    func cameraNoticed(_ remark: String) {
+        guard canInterject else { return }
+        Log.d("camera update -> Michael: \(remark)")
+        send(["type": "user_message", "text": "[Camera update, not the user speaking] \(remark)"])
     }
 
     private func runTool(name: String, id: String, params: [String: Any]) async {

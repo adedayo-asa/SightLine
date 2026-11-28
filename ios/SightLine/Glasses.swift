@@ -76,6 +76,10 @@ final class Glasses {
     private(set) var autoReason = ""
     /// How much the view changed between frames (0 = identical, 255 = completely different).
     private(set) var motion: Double = 0
+    /// How different the current view is from the one at the last check (same 0-255 scale).
+    private(set) var changeSinceCheck: Double = 0
+    /// Fired when the wearer has looked at something new and held still: a good moment for Michael to look.
+    @ObservationIgnored var onSettledOnNewView: (() -> Void)?
     private(set) var deviceName: String?
     private(set) var usingMock = false
     var error: String?
@@ -93,6 +97,12 @@ final class Glasses {
     @ObservationIgnored private var frameTimes: [Date] = []
     // Auto-quality signals
     @ObservationIgnored private var lastThumb: [UInt8]?
+    @ObservationIgnored private var checkThumb: [UInt8]?   // the view at the last check
+    @ObservationIgnored private var steadySince: Date?
+    /// Thresholds on the 0-255 scale; tune from the readout on real glasses.
+    static let steadyBelow: Double = 6       // frame-to-frame change while holding still
+    static let newViewAbove: Double = 18     // change from the last checked view that counts as "new"
+    static let settleSeconds: Double = 1.5
     @ObservationIgnored private var strugglingSince: Date?
     @ObservationIgnored private var constrainedUntil = Date.distantPast
     @ObservationIgnored private var linkLimited = UserDefaults.standard.bool(forKey: "glassesLinkLimited")
@@ -299,8 +309,26 @@ final class Glasses {
                 motion = motion * 0.6 + diff * 0.4 // smooth out single noisy frames
             }
             lastThumb = thumb
+            if checkThumb == nil { checkThumb = thumb }
+            if let ref = checkThumb, ref.count == thumb.count {
+                var total = 0
+                for i in 0..<thumb.count { total += abs(Int(thumb[i]) - Int(ref[i])) }
+                changeSinceCheck = Double(total) / Double(thumb.count)
+            }
+            if motion < Self.steadyBelow { steadySince = steadySince ?? now } else { steadySince = nil }
+            if let since = steadySince, now.timeIntervalSince(since) >= Self.settleSeconds,
+               changeSinceCheck > Self.newViewAbove {
+                markChecked() // so the same view doesn't fire again
+                onSettledOnNewView?()
+            }
         }
         evaluateAuto()
+    }
+
+    /// Treat the current view as already looked at (after a scan, a look, or an observation).
+    func markChecked() {
+        checkThumb = lastThumb
+        changeSinceCheck = 0
     }
 
     /// 24x24 grayscale copy of a frame: enough to tell "turning my head" from "looking at one thing".
@@ -445,6 +473,9 @@ final class Glasses {
         frameTimes = []
         measuredFPS = 0
         lastThumb = nil
+        checkThumb = nil
+        steadySince = nil
+        changeSinceCheck = 0
         motion = 0
         strugglingSince = nil
         // If this phone's link couldn't carry full resolution before, start at Light so there's no restart.

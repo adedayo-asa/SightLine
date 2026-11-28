@@ -3,6 +3,7 @@
  * Same API as server/main.py, so the app can talk to either. Keys live in Worker secrets, never in the app.
  *
  * POST /analyze  multipart: image (JPEG), mode ("scan" | "compare"), previous (JSON array of earlier clutter items)
+ * POST /observe  multipart: image, flagged (JSON array), last_remark -> { notable, cleared, say }: real-time awareness
  * POST /look     multipart: image (JPEG), question -> { answer }: the voice agent's "look" tool
  * GET  /convai-signed-url -> { signed_url }: WebSocket URL for Talk mode (the app's direct WebSocket client)
  * GET  /convai-token -> { token }: short-lived ElevenLabs conversation token (for the WebRTC SDK)
@@ -176,6 +177,61 @@ async function look(req: Request, env: Env): Promise<Response> {
   }
 }
 
+const Observation = z.object({
+  notable: z.boolean(),
+  cleared: z.array(z.string()),
+  say: z.string(),
+});
+
+const observePrompt = (flagged: string[], lastRemark: string) => `You are watching through a user's smart glasses while they tidy up.
+Earlier, these items were flagged as clutter:
+${flagged.map((i) => `- ${i}`).join("\n") || "- (none)"}
+${lastRemark ? `Your last remark was: "${lastRemark}". Don't repeat it.` : ""}
+
+Look at this photo of what they are looking at right now. Set notable to true only if you can clearly see
+that one or more flagged items have been tidied away or put in order, or there's an obvious new mess worth a
+quick mention. Put the flagged items that are now clearly done in cleared, using the flagged wording.
+If notable, write say: one short remark (under 15 words) naming what changed, e.g. "The papers are stacked now."
+If nothing has clearly changed, or the photo shows a different area, set notable to false, cleared to [] and say to "".
+Be strict: when in doubt, it's not notable.`;
+
+/** Real-time awareness: a cheap "has anything changed?" check on a settled view during a conversation. */
+async function observe(req: Request, env: Env): Promise<Response> {
+  const t0 = Date.now();
+  const form = await req.formData();
+  const image = form.get("image");
+  if (!image || typeof image === "string") return json({ detail: "missing image" }, 400);
+  let flagged: string[] = [];
+  try { flagged = JSON.parse(String(form.get("flagged") ?? "[]")); } catch { /* ignore */ }
+  const lastRemark = String(form.get("last_remark") ?? "").slice(0, 300);
+  if (env.MOCK === "1") return json({ notable: false, cleared: [], say: "", ms: 0 });
+
+  const model = env.MODEL || "claude-haiku-5-5";
+  const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
+  try {
+    const resp = await client.messages.parse({
+      model,
+      max_tokens: 300,
+      ...(model.startsWith("claude-haiku") ? { thinking: { type: "disabled" as const } } : {}),
+      system: observePrompt(flagged, lastRemark),
+      messages: [{
+        role: "user",
+        content: [
+          { type: "image", source: { type: "base64", media_type: "image/jpeg", data: toBase64(new Uint8Array(await image.arrayBuffer())) } },
+          { type: "text", text: "Anything notable?" },
+        ],
+      }],
+      output_config: { effort: (env.EFFORT || "low") as "low", format: zodOutputFormat(Observation) },
+    } as Parameters<typeof client.messages.parse>[0]);
+    const o = (resp.parsed_output ?? { notable: false, cleared: [], say: "" }) as z.infer<typeof Observation>;
+    console.log(`observe ${Date.now() - t0}ms notable=${o.notable}`);
+    return json({ ...o, ms: Date.now() - t0 });
+  } catch (e) {
+    console.error("observe failed:", e);
+    return json({ notable: false, cleared: [], say: "", ms: Date.now() - t0 });
+  }
+}
+
 /** Signed WebSocket URL (valid 15 min to start) so the app can talk to the agent without the ElevenLabs key. */
 async function convaiSignedURL(env: Env): Promise<Response> {
   if (!env.AGENT_ID || !env.ELEVENLABS_API_KEY) return json({ detail: "Talk mode isn't set up on the server" }, 503);
@@ -254,6 +310,7 @@ export default {
     if (pathname === "/reset") return json({ ok: true }); // state lives in the app now; kept for API parity
     if (pathname === "/analyze" && req.method === "POST") return analyze(req, env);
     if (pathname === "/look" && req.method === "POST") return look(req, env);
+    if (pathname === "/observe" && req.method === "POST") return observe(req, env);
     if (pathname === "/convai-token") return convaiToken(env);
     if (pathname === "/convai-signed-url") return convaiSignedURL(env);
     return json({ detail: "not found" }, 404);

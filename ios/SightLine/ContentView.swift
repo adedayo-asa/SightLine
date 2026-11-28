@@ -322,6 +322,7 @@ struct ContentView: View {
                 Section("Michael") {
                     Toggle("Listen for \u{201C}Michael\u{201D}", isOn: $model.wakeWordOn)
                     Toggle("Greet me when the glasses connect", isOn: $model.autoStart)
+                    Toggle("Michael notices progress as I tidy", isOn: $model.watchProgress)
                 }
                 Section {
                     DisclosureGroup("Advanced: custom server") {
@@ -385,8 +386,8 @@ struct LivePreview: View {
                 .contentShape(Rectangle()) // touches inside the box only
                 .overlay(alignment: .bottomLeading) {
                     let px = frame.pixelSize
-                    Text(String(format: "%.1f fps · %d×%d · motion %.0f",
-                                glasses.measuredFPS, Int(px.width), Int(px.height), glasses.motion))
+                    Text(String(format: "%.1f fps · %d×%d · motion %.0f · new %.0f",
+                                glasses.measuredFPS, Int(px.width), Int(px.height), glasses.motion, glasses.changeSinceCheck))
                         .font(.caption2.monospacedDigit().bold())
                         .padding(.horizontal, 8).padding(.vertical, 4)
                         .background(.black.opacity(0.55), in: Capsule())

@@ -120,6 +120,30 @@ enum API {
         return answer
     }
 
+    struct Observation: Decodable { var notable: Bool; var cleared: [String]; var say: String; var ms: Int? }
+
+    /// Real-time awareness: has anything flagged been tidied in this view?
+    static func observe(image: UIImage, flagged: [String], lastRemark: String, server: String, token: String) async throws -> Observation {
+        guard let url = URL(string: clean(server))?.appending(path: "observe") else { throw URLError(.badURL) }
+        guard let jpeg = jpeg(from: image) else { throw URLError(.cannotDecodeContentData) }
+        let flaggedJSON = String(data: (try? JSONEncoder().encode(flagged)) ?? Data("[]".utf8), encoding: .utf8) ?? "[]"
+        let boundary = "sightline-\(UUID().uuidString)"
+        var body = Data()
+        func add(_ s: String) { body.append(Data(s.utf8)) }
+        add("--\(boundary)\r\nContent-Disposition: form-data; name=\"flagged\"\r\n\r\n\(flaggedJSON)\r\n")
+        add("--\(boundary)\r\nContent-Disposition: form-data; name=\"last_remark\"\r\n\r\n\(lastRemark)\r\n")
+        add("--\(boundary)\r\nContent-Disposition: form-data; name=\"image\"; filename=\"view.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n")
+        body.append(jpeg)
+        add("\r\n--\(boundary)--\r\n")
+        var req = URLRequest(url: url, timeoutInterval: 12)
+        req.httpMethod = "POST"
+        req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        req.setValue(clean(token), forHTTPHeaderField: "X-SightLine-Token")
+        let (data, resp) = try await URLSession.shared.upload(for: req, from: body)
+        guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+        return try JSONDecoder().decode(Observation.self, from: data)
+    }
+
     /// A signed WebSocket URL for the SightLine agent, from our backend (the ElevenLabs key never reaches the app).
     static func convaiSignedURL(server: String, token: String) async throws -> URL {
         guard let url = URL(string: clean(server))?.appending(path: "convai-signed-url") else { throw URLError(.badURL) }
