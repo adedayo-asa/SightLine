@@ -68,6 +68,10 @@ Fill cleared_items with the flagged items that are now gone or tidied, and clutt
 still needs attention (flagged leftovers first, then anything new). spoken_response should open with
 progress, e.g. "Nice, two of three cleared", then name the next thing to fix.
 
+Be strict and honest: only count an item as cleared if you can see it is gone or tidied in this photo.
+If it's still visible, or you can't tell, it stays in clutter_items. If nothing has changed, leave
+cleared_items empty and say plainly that the space looks the same, then name the first thing to fix.
+
 If this photo clearly shows a different area from the flagged items, treat it as a fresh scan: leave
 cleared_items empty and don't mention progress."""
 

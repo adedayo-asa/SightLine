@@ -182,10 +182,13 @@ final class Glasses {
     }
 
     func stopLive() {
-        camera?.stop()
-        session?.stop()
-        teardown()
+        let cam = camera, s = session
+        teardown() // clear state first so nothing that arrives during shutdown is shown
+        cam?.stop()
+        s?.stop()
     }
+
+    func clearLastCapture() { lastCapture = nil }
 
     private func sessionChanged(_ state: DeviceSessionState) async {
         switch state {
@@ -236,7 +239,11 @@ final class Glasses {
             }.store(in: streamTokens)
             stream.videoFramePublisher.listen { [weak self] frame in
                 guard let image = frame.makeUIImage() else { return }
-                Task { @MainActor in self?.received(image) }
+                Task { @MainActor in
+                    // Frames still in flight after Stop (or a restart) must not bring the preview back.
+                    guard let self, let current = self.camera?.stream, ObjectIdentifier(current) == streamID else { return }
+                    self.received(image)
+                }
             }.store(in: streamTokens)
             stream.photoDataPublisher.listen { [weak self] photo in
                 let image = UIImage(data: photo.data)

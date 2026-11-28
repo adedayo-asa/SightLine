@@ -73,14 +73,8 @@ struct ContentView: View {
                     Button("Stop") { g.stopLive() }.buttonStyle(.bordered)
                 }
             }
-            if let frame = g.latestFrame {
-                // Overlay on a fixed-size box so a wide frame can't widen the whole screen.
-                Color.clear
-                    .frame(maxWidth: .infinity).frame(height: 260)
-                    .overlay { Image(uiImage: frame).resizable().scaledToFill() }
-                    .clipShape(RoundedRectangle(cornerRadius: 14))
-                    .overlay(alignment: .bottomLeading) { streamStats(g, frame) }
-            }
+            // Its own view, so 15 frames a second redraw only the preview and not the buttons around it.
+            LivePreview(glasses: g)
             if g.phase == .live || g.phase == .ready || g.phase == .paused {
                 qualityControls(g)
             }
@@ -107,11 +101,19 @@ struct ContentView: View {
             case .connecting:
                 ProgressView("Connecting to the glasses camera…")
             case .live:
-                Button { Task { await model.scanLive() } } label: {
-                    Label("Scan what I see", systemImage: "viewfinder").frame(maxWidth: .infinity)
+                HStack {
+                    Button { Task { await model.scanLive(.scan) } } label: {
+                        Label("Scan room", systemImage: "viewfinder").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent).tint(.green)
+                    Button { Task { await model.scanLive(.compare) } } label: {
+                        Label("Check progress", systemImage: "checkmark.circle").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered).tint(.green)
+                    .disabled(!model.canCheckProgress)
                 }
-                .buttonStyle(.borderedProminent).tint(.green)
                 .disabled(model.busy)
+                if model.busy { ProgressView("Looking…").frame(maxWidth: .infinity) }
             case .paused:
                 Text("Paused from the glasses. Tap the touchpad to resume.")
                     .font(.subheadline).foregroundStyle(.secondary)
@@ -131,17 +133,6 @@ struct ContentView: View {
         .font(.caption).foregroundStyle(.secondary)
     }
 
-    /// Live readout so stream quality and speed can be judged with numbers, not by eye.
-    private func streamStats(_ g: Glasses, _ frame: UIImage) -> some View {
-        let px = frame.pixelSize
-        return Text(String(format: "%.1f fps · %d×%d · motion %.0f", g.measuredFPS, Int(px.width), Int(px.height), g.motion))
-            .font(.caption2.monospacedDigit().bold())
-            .padding(.horizontal, 8).padding(.vertical, 4)
-            .background(.black.opacity(0.55), in: Capsule())
-            .foregroundStyle(.white)
-            .padding(8)
-    }
-
     private func liveTitle(_ g: Glasses) -> String {
         switch g.phase {
         case .live: return "Live from \(g.deviceName ?? "your glasses")"
@@ -155,11 +146,10 @@ struct ContentView: View {
     private var controls: some View {
         @Bindable var model = model
         return VStack(spacing: 10) {
-            Picker("Mode", selection: $model.mode) {
-                Text("Scan room").tag(AppModel.Mode.scan)
-                Text("Check progress").tag(AppModel.Mode.compare)
+            if model.mode == .compare {
+                Label("Next photo checks progress against your last scan. Reset to start fresh.", systemImage: "info.circle")
+                    .font(.caption).foregroundStyle(.secondary)
             }
-            .pickerStyle(.segmented)
 
             Toggle(isOn: Binding(get: { model.watching }, set: { on in Task { await model.setWatching(on) } })) {
                 Label("Auto-analyze glasses photos", systemImage: "eyeglasses")
@@ -171,7 +161,7 @@ struct ContentView: View {
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
-                Button { Task { await model.reset() } } label: {
+                Button { model.reset() } label: {
                     Label("Reset", systemImage: "arrow.counterclockwise")
                 }
                 .buttonStyle(.bordered)
@@ -325,5 +315,29 @@ struct LensTile: View {
         .padding(12)
         .background(.background.secondary, in: RoundedRectangle(cornerRadius: 14))
         .opacity(0.8)
+    }
+}
+
+/// The live camera preview and its stats. Kept separate so per-frame updates don't redraw the rest of the screen.
+struct LivePreview: View {
+    let glasses: Glasses
+    var body: some View {
+        if let frame = glasses.latestFrame {
+            // Overlay on a fixed-size box so a wide frame can't widen the whole screen.
+            Color.clear
+                .frame(maxWidth: .infinity).frame(height: 260)
+                .overlay { Image(uiImage: frame).resizable().scaledToFill() }
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+                .overlay(alignment: .bottomLeading) {
+                    let px = frame.pixelSize
+                    Text(String(format: "%.1f fps · %d×%d · motion %.0f",
+                                glasses.measuredFPS, Int(px.width), Int(px.height), glasses.motion))
+                        .font(.caption2.monospacedDigit().bold())
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .background(.black.opacity(0.55), in: Capsule())
+                        .foregroundStyle(.white)
+                        .padding(8)
+                }
+        }
     }
 }

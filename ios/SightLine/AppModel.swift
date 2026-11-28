@@ -36,7 +36,11 @@ final class AppModel {
     }
 
     /// Scan whatever the glasses are looking at right now: a full-quality still if possible, else the latest frame.
-    func scanLive() async {
+    /// Whether there is an earlier scan to compare against ("Check progress").
+    var canCheckProgress: Bool { !lastClutter.isEmpty }
+
+    func scanLive(_ mode: Mode) async {
+        self.mode = mode
         guard let image = await glasses.capture() else {
             error = "No picture from the glasses yet. Make sure they're on and live."
             return
@@ -109,13 +113,19 @@ final class AppModel {
         }
     }
 
-    func reset() async {
+    func reset() {
+        speaker.stop()
         report = nil
         photo = nil
         timings = [:]
         roundTripMs = nil
+        error = nil
         mode = .scan
         lastClutter = []
-        await API.reset(server: serverURL, token: token)
+        pending = nil
+        glasses.clearLastCapture()
+        glasses.error = nil
+        let server = serverURL, token = token
+        Task { await API.reset(server: server, token: token) } // the cloud keeps no state; this is for the laptop server
     }
 }
