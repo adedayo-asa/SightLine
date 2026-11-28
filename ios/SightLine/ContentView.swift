@@ -192,9 +192,12 @@ struct ContentView: View {
 
     @ViewBuilder private var preview: some View {
         if let photo = model.photo {
+            // A cropped (scaledToFill) image still catches taps in its hidden overflow, which with tall
+            // photos from the glasses covered the buttons above it. Draw it, but never let it take touches.
             Image(uiImage: photo)
                 .resizable().scaledToFill()
                 .frame(maxWidth: .infinity).frame(height: 220).clipped()
+                .allowsHitTesting(false)
                 .clipShape(RoundedRectangle(cornerRadius: 14))
                 .overlay {
                     if model.busy {
@@ -347,8 +350,9 @@ struct LivePreview: View {
             // Overlay on a fixed-size box so a wide frame can't widen the whole screen.
             Color.clear
                 .frame(maxWidth: .infinity).frame(height: 260)
-                .overlay { Image(uiImage: frame).resizable().scaledToFill() }
+                .overlay { Image(uiImage: frame).resizable().scaledToFill().allowsHitTesting(false) }
                 .clipShape(RoundedRectangle(cornerRadius: 14))
+                .contentShape(Rectangle()) // touches inside the box only
                 .overlay(alignment: .bottomLeading) {
                     let px = frame.pixelSize
                     Text(String(format: "%.1f fps · %d×%d · motion %.0f",
