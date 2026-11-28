@@ -92,17 +92,15 @@ final class Glasses {
     @ObservationIgnored private var frameTimes: [Date] = []
     // Auto-quality signals
     @ObservationIgnored private var lastThumb: [UInt8]?
-    @ObservationIgnored private var steadySince: Date?
     @ObservationIgnored private var strugglingSince: Date?
     @ObservationIgnored private var constrainedUntil = Date.distantPast
-    @ObservationIgnored private var linkLimitedUntil = Date.distantPast
+    @ObservationIgnored private var linkLimited = false
+    @ObservationIgnored private var restarting = false
+    @ObservationIgnored private var recoveries: [Date] = []
     @ObservationIgnored private var cameraStartedAt = Date.distantPast
     @ObservationIgnored private var lastSwitch = Date.distantPast
     @ObservationIgnored private var lastEval = Date.distantPast
     @ObservationIgnored private var latestPixelMax: CGFloat = 0
-    // Thresholds on the motion score; tune from the readout on real glasses.
-    static let movingAbove: Double = 14
-    static let steadyBelow: Double = 6
 
     static func configure() {
         do { try Wearables.configure() } catch { print("Wearables configure failed: \(error)") }
@@ -225,14 +223,16 @@ final class Glasses {
             camera = cam
             cameraStartedAt = Date()
             let stream = cam.stream
+            let streamID = ObjectIdentifier(stream)
             stream.statePublisher.listen { [weak self] state in
                 Task { @MainActor in
-                    guard let self else { return }
+                    // A restarted camera's old stream can still report "stopped" after the new one is up.
+                    guard let self, let current = self.camera?.stream, ObjectIdentifier(current) == streamID else { return }
                     switch state {
                     case .streaming: self.phase = .live
                     case .paused: self.phase = .paused
                     case .starting, .waitingForDevice: self.phase = .connecting
-                    case .stopped where self.camera != nil: self.stopLive()
+                    case .stopped where !self.restarting: self.stopLive()
                     default: break
                     }
                 }
@@ -248,14 +248,20 @@ final class Glasses {
             stream.errorPublisher.listen { [weak self] err in
                 Task { @MainActor in
                     guard let self else { return }
-                    if err == .thermalHot || err == .batteryLow || err == .peakPowerLimit {
+                    guard let current = self.camera?.stream, ObjectIdentifier(current) == streamID else { return }
+                    self.deliverPhoto(nil)
+                    switch err {
+                    case .thermalHot, .batteryLow, .peakPowerLimit:
                         // Ease off for a minute; Auto caps at Balanced meanwhile.
                         self.constrainedUntil = Date().addingTimeInterval(60)
                         self.evaluateAuto(force: true)
-                    } else {
+                    case .videoStreamingError, .internalError, .timeout:
+                        self.recover(from: err)
+                    case .photoCaptureFailed:
+                        break // capture() falls back to the latest frame
+                    default:
                         self.error = err.localizedDescription
                     }
-                    self.deliverPhoto(nil)
                 }
             }.store(in: streamTokens)
             stream.start()
@@ -303,48 +309,51 @@ final class Glasses {
 
     // MARK: - Auto quality
 
-    /// Picks a quality from three signals, changing at most every 4 s because each change restarts the camera:
-    /// - head movement: moving -> Smooth; steady 1.5 s -> Sharp; steady 5 s -> Max
-    /// - connection: frames arriving under 60% of the requested rate (or below the requested resolution) for 3 s
-    ///   -> Balanced for the next 30 s
-    /// - glasses hot or battery low -> no more detail than Balanced
+    /// Every quality change needs a full camera restart (the toolkit can't reconfigure a running stream),
+    /// and frequent restarts make the glasses end the stream. So Auto only steps down, and only when needed:
+    /// - start at Sharp (7 fps, HD); scans take a separate full photo, so this mostly affects the preview
+    /// - frames arriving under 60% of the requested rate, or below the requested resolution, for 3 s
+    ///   -> Balanced for the rest of the session (the toolkit is already squeezing the stream)
+    /// - glasses hot, low on battery or at a power limit -> Balanced for 60 s
+    /// At most one switch every 30 s. The motion score is measured but not used here; Phase 2 uses it.
     private func evaluateAuto(force: Bool = false) {
         let now = Date()
         guard force || now.timeIntervalSince(lastEval) > 0.5 else { return }
         lastEval = now
-        guard camera != nil, now.timeIntervalSince(cameraStartedAt) > 3 else { return } // let a fresh stream settle
+        guard camera != nil, !restarting, phase == .live, now.timeIntervalSince(cameraStartedAt) > 5 else { return }
 
-        if motion > Self.movingAbove { steadySince = nil } else if motion < Self.steadyBelow { steadySince = steadySince ?? now }
-        let steadyFor = steadySince.map { now.timeIntervalSince($0) } ?? 0
-
-        var target = activeQuality
-        var reason = autoReason
-        if motion > Self.movingAbove {
-            target = .smooth; reason = "you're moving"
-        } else if steadyFor > 5 {
-            target = .max; reason = "you're holding still"
-        } else if steadyFor > 1.5 {
-            target = .sharp; reason = "you're looking at something"
+        if !linkLimited, activeQuality != .balanced {
+            let expectedMax: CGFloat = activeQuality.resolution == .high ? 1280 : 896
+            let struggling = measuredFPS < Double(activeQuality.fps) * 0.6 || latestPixelMax < expectedMax * 0.9
+            if struggling { strugglingSince = strugglingSince ?? now } else { strugglingSince = nil }
+            if let since = strugglingSince, now.timeIntervalSince(since) > 3 { linkLimited = true }
         }
 
-        let expectedMax: CGFloat = activeQuality.resolution == .high ? 1280 : 896
-        let struggling = measuredFPS < Double(activeQuality.fps) * 0.6 || latestPixelMax < expectedMax * 0.9
-        if struggling { strugglingSince = strugglingSince ?? now } else { strugglingSince = nil }
-        if let since = strugglingSince, now.timeIntervalSince(since) > 3 {
-            linkLimitedUntil = now.addingTimeInterval(30) // stay capped, or Auto would bounce back up every few seconds
-            strugglingSince = nil
+        let target: Quality
+        if now < constrainedUntil {
+            target = .balanced; autoReason = "the glasses are hot or low on battery"
+        } else if linkLimited {
+            target = .balanced; autoReason = "the Bluetooth link can't carry HD"
+        } else {
+            target = .sharp; autoReason = "the connection is healthy"
         }
-        if now < linkLimitedUntil, target.rank > Quality.balanced.rank || target == .smooth {
-            target = .balanced; reason = "the Bluetooth link is struggling"
+        if target != activeQuality, force || now.timeIntervalSince(lastSwitch) >= 30 {
+            apply(target, reason: autoReason)
         }
-        if now < constrainedUntil, target.rank > Quality.balanced.rank {
-            target = .balanced; reason = "the glasses are hot or low on battery"
-        }
+    }
 
-        autoReason = reason
-        if target != activeQuality, force || now.timeIntervalSince(lastSwitch) >= 4 {
-            apply(target, reason: reason)
+    /// Reconnect the camera after a stream error, at most twice a minute; after that, report it.
+    private func recover(from err: StreamError) {
+        let now = Date()
+        recoveries.removeAll { now.timeIntervalSince($0) > 60 }
+        guard recoveries.count < 2 else {
+            error = "\(err.localizedDescription) Tap Go live to try again."
+            stopLive()
+            return
         }
+        recoveries.append(now)
+        error = "Camera hiccup, reconnecting…"
+        restartCamera()
     }
 
     private func apply(_ q: Quality, reason: String) {
@@ -357,11 +366,22 @@ final class Glasses {
 
     /// Changing quality while live: drop the camera and add a new one with the new settings.
     private func restartCamera() {
-        camera?.stop()
+        guard let old = camera, !restarting else { return }
+        restarting = true
+        let oldStream = old.stream
+        old.stop()
         camera = nil
-        let old = streamTokens
+        let oldTokens = streamTokens
         streamTokens = ListenerTokenBag()
-        Task { await old.cancelAll(); await startCamera() }
+        Task {
+            // Adding a camera before the old one has fully stopped is what upsets the glasses.
+            for _ in 0..<40 where oldStream.state != .stopped { try? await Task.sleep(for: .milliseconds(100)) }
+            await oldTokens.cancelAll()
+            try? await Task.sleep(for: .milliseconds(500))
+            if session != nil { await startCamera() }
+            restarting = false
+            if error == "Camera hiccup, reconnecting…" { error = nil }
+        }
     }
 
     /// A full-quality still from the glasses camera, falling back to the latest stream frame
@@ -405,8 +425,10 @@ final class Glasses {
         measuredFPS = 0
         lastThumb = nil
         motion = 0
-        steadySince = nil
         strugglingSince = nil
+        linkLimited = false
+        activeQuality = .sharp
+        autoReason = ""
         recomputePhase()
     }
 
